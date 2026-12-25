@@ -3,8 +3,10 @@ import { CalendarDays } from 'lucide-react';
 import { FinanceState } from '../types/finance';
 import {
   formatCurrency,
+  getTransactionFrequency,
   installmentMonthlyPayment,
   installmentRemainingMonths,
+  occursInMonth,
   subscriptionMonthlyTRY,
 } from '../utils/finance';
 
@@ -70,7 +72,9 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
     }
 
     for (const tx of state.transactions) {
-      if (tx.type !== 'expense' || !tx.recurring) continue;
+      const freq = getTransactionFrequency(tx);
+      if (tx.type !== 'expense' || freq === 'once') continue;
+      if (!occursInMonth(tx, year, month)) continue;
       const day = parseInt(tx.date.slice(8, 10), 10) || 1;
       pushItem(day, {
         id: `cal-tx-${tx.id}`,
@@ -82,7 +86,7 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
     }
 
     return map;
-  }, [state, daysInMonth]);
+  }, [state, daysInMonth, year, month]);
 
   // Total due in the next 7 days (including today)
   const next7DaysTotal = useMemo(() => {

@@ -161,18 +161,26 @@ export function getCurrentMonthKey(): string {
 }
 
 export function getMonthlySummary(state: FinanceState, monthKey: string) {
-  const relevantTxs = state.transactions.filter((t) => {
+  let recurringIncome = 0;
+  let oneTimeIncome = 0;
+  let recurringExpenses = 0;
+  let oneTimeExpenses = 0;
+
+  for (const t of state.transactions) {
     const freq = getTransactionFrequency(t);
-    return freq !== 'once' || getMonthKey(t.date) === monthKey;
-  });
+    if (freq === 'once') {
+      if (getMonthKey(t.date) !== monthKey) continue;
+      if (t.type === 'income') oneTimeIncome += t.amount;
+      else oneTimeExpenses += t.amount;
+    } else {
+      const monthlyEq = transactionMonthlyEquivalent(t);
+      if (t.type === 'income') recurringIncome += monthlyEq;
+      else recurringExpenses += monthlyEq;
+    }
+  }
 
-  const income = relevantTxs
-    .filter((t) => t.type === 'income')
-    .reduce((s, t) => s + transactionMonthlyEquivalent(t), 0);
-
-  const directExpenses = relevantTxs
-    .filter((t) => t.type === 'expense')
-    .reduce((s, t) => s + transactionMonthlyEquivalent(t), 0);
+  const income = recurringIncome + oneTimeIncome;
+  const directExpenses = recurringExpenses + oneTimeExpenses;
 
   const subscriptionsMonthly = totalSubscriptionsMonthlyTRY(
     state.subscriptions,
@@ -184,19 +192,29 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
   );
   const installmentsMonthly = totalInstallmentsMonthlyTRY(state.installments);
   const installmentsRemainingDebt = totalInstallmentsRemainingDebt(state.installments);
+  const installmentsRemainingPrincipal = totalInstallmentsRemainingPrincipal(state.installments);
 
+  const recurringOutflow = recurringExpenses + subscriptionsMonthly + installmentsMonthly;
   const totalOutflow = directExpenses + subscriptionsMonthly + installmentsMonthly;
   const netBalance = income - totalOutflow;
+  const recurringNetBalance = recurringIncome - recurringOutflow;
 
   return {
     income,
+    recurringIncome,
+    oneTimeIncome,
     directExpenses,
+    recurringExpenses,
+    oneTimeExpenses,
     subscriptionsMonthly,
     subscriptionsYearly,
     installmentsMonthly,
     installmentsRemainingDebt,
+    installmentsRemainingPrincipal,
+    recurringOutflow,
     totalOutflow,
     netBalance,
+    recurringNetBalance,
   };
 }
 
@@ -304,6 +322,7 @@ export interface ForecastResult {
   totalAnnualSpending: number;
   totalAnnualIncome: number;
   annualSubscriptions: number;
+  totalPeriodSubscriptions: number;
 }
 
 const MONTH_NAMES_TR = [
@@ -311,7 +330,7 @@ const MONTH_NAMES_TR = [
   'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
 ];
 
-function occursInMonth(tx: Transaction, targetYear: number, targetMonthZeroIdx: number): boolean {
+export function occursInMonth(tx: Transaction, targetYear: number, targetMonthZeroIdx: number): boolean {
   const freq = getTransactionFrequency(tx);
   if (freq === 'monthly') return true;
   const txYear = parseInt(tx.date.slice(0, 4), 10) || targetYear;
@@ -389,6 +408,7 @@ export function generateForecast(
   const avgMonthlyNet = months.length > 0 ? totalPeriodNet / months.length : 0;
   const totalAnnualSpending = months.reduce((s, m) => s + m.totalOutflow, 0);
   const totalAnnualIncome = months.reduce((s, m) => s + m.income, 0);
+  const totalPeriodSubscriptions = months.reduce((s, m) => s + m.subscriptions, 0);
 
   return {
     months,
@@ -397,6 +417,7 @@ export function generateForecast(
     totalAnnualSpending,
     totalAnnualIncome,
     annualSubscriptions,
+    totalPeriodSubscriptions,
   };
 }
 
@@ -420,9 +441,14 @@ const SLICE_COLORS = [
 
 export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[] {
   const map = new Map<string, number>();
+  const now = new Date();
+  const cutoffDate = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+  const cutoffKey = `${cutoffDate.getFullYear()}-${String(cutoffDate.getMonth() + 1).padStart(2, '0')}`;
 
   for (const tx of state.transactions) {
     if (tx.type !== 'expense') continue;
+    const freq = getTransactionFrequency(tx);
+    if (freq === 'once' && getMonthKey(tx.date) < cutoffKey) continue;
     const annual = transactionAnnualEquivalent(tx);
     map.set(tx.category, (map.get(tx.category) ?? 0) + annual);
   }

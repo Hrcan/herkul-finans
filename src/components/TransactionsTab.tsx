@@ -1,5 +1,17 @@
-import React, { useState } from 'react';
-import { Info, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  FolderKanban,
+  Info,
+  List,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   CATEGORY_EMOJI,
   EXPENSE_CATEGORIES,
@@ -11,6 +23,7 @@ import {
 import {
   formatCurrency,
   frequencyLabel,
+  getMonthKey,
   getTransactionFrequency,
   guessExpenseCategory,
   transactionMonthlyEquivalent,
@@ -33,6 +46,18 @@ const FREQUENCY_OPTIONS: { key: TransactionFrequency; label: string }[] = [
   { key: 'yearly', label: 'Yıllık' },
 ];
 
+const MONTH_NAMES_TR = [
+  'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
+  'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
+];
+
+function formatMonthKeyTR(monthKey: string): string {
+  const [y, m] = monthKey.split('-');
+  const idx = parseInt(m, 10) - 1;
+  if (Number.isNaN(idx) || idx < 0 || idx > 11) return monthKey;
+  return `${MONTH_NAMES_TR[idx]} ${y}`;
+}
+
 export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   transactions,
   onAdd,
@@ -41,8 +66,16 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 }) => {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'income' | 'expense'>('all');
 
+  // Filters & view mode
+  const [filter, setFilter] = useState<'all' | 'income' | 'expense'>('all');
+  const [viewMode, setViewMode] = useState<'grouped' | 'list'>('grouped');
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+
+  // Form state
   const [type, setType] = useState<TransactionType>('expense');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
@@ -114,26 +147,216 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     setSheetOpen(false);
   };
 
-  const filtered = transactions
-    .filter((t) => (filter === 'all' ? true : t.type === filter))
-    .sort((a, b) => b.date.localeCompare(a.date));
+  // Available months for dropdown
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>();
+    for (const tx of transactions) {
+      if (tx.date && tx.date.length >= 7) {
+        set.add(getMonthKey(tx.date));
+      }
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [transactions]);
 
-  const totalIncome = transactions
-    .filter((t) => t.type === 'income')
-    .reduce((s, t) => s + transactionMonthlyEquivalent(t), 0);
-  const totalExpense = transactions
-    .filter((t) => t.type === 'expense')
-    .reduce((s, t) => s + transactionMonthlyEquivalent(t), 0);
+  // Accurate recurring vs one-time summaries (never mix 12-month one-time history into "Aylık Ort. Gider")
+  const summaryStats = useMemo(() => {
+    let recurringIncome = 0;
+    let recurringExpense = 0;
+    let oneTimeIncome = 0;
+    let oneTimeExpense = 0;
+    let oneTimeExpenseCount = 0;
+
+    for (const tx of transactions) {
+      const freq = getTransactionFrequency(tx);
+      if (freq === 'once') {
+        if (tx.type === 'income') {
+          oneTimeIncome += tx.amount;
+        } else {
+          oneTimeExpense += tx.amount;
+          oneTimeExpenseCount += 1;
+        }
+      } else {
+        const monthly = transactionMonthlyEquivalent(tx);
+        if (tx.type === 'income') recurringIncome += monthly;
+        else recurringExpense += monthly;
+      }
+    }
+
+    return {
+      recurringIncome,
+      recurringExpense,
+      oneTimeIncome,
+      oneTimeExpense,
+      oneTimeExpenseCount,
+    };
+  }, [transactions]);
+
+  // Base filtered transactions (type + month + search) BEFORE category chip selection
+  const baseFiltered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return transactions
+      .filter((t) => (filter === 'all' ? true : t.type === filter))
+      .filter((t) => {
+        if (selectedMonth === 'ALL') return true;
+        const freq = getTransactionFrequency(t);
+        return freq !== 'once' || getMonthKey(t.date) === selectedMonth;
+      })
+      .filter((t) => {
+        if (!q) return true;
+        return (
+          t.title.toLowerCase().includes(q) ||
+          t.category.toLowerCase().includes(q) ||
+          (t.note && t.note.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [transactions, filter, selectedMonth, searchQuery]);
+
+  // Category chips with totals computed from baseFiltered
+  const categoryChips = useMemo(() => {
+    const map = new Map<string, { count: number; total: number }>();
+    for (const tx of baseFiltered) {
+      const prev = map.get(tx.category) ?? { count: 0, total: 0 };
+      prev.count += 1;
+      prev.total += tx.amount;
+      map.set(tx.category, prev);
+    }
+    return Array.from(map.entries())
+      .map(([name, info]) => ({ name, ...info }))
+      .sort((a, b) => b.total - a.total);
+  }, [baseFiltered]);
+
+  // Final filtered transactions including category filter
+  const filtered = useMemo(() => {
+    if (selectedCategory === 'ALL') return baseFiltered;
+    return baseFiltered.filter((t) => t.category === selectedCategory);
+  }, [baseFiltered, selectedCategory]);
+
+  // Grouped by category for accordion view
+  const groupedCategories = useMemo(() => {
+    const map = new Map<
+      string,
+      { category: string; items: Transaction[]; totalExpense: number; totalIncome: number; totalAbs: number }
+    >();
+    for (const tx of filtered) {
+      const existing = map.get(tx.category) ?? {
+        category: tx.category,
+        items: [],
+        totalExpense: 0,
+        totalIncome: 0,
+        totalAbs: 0,
+      };
+      existing.items.push(tx);
+      if (tx.type === 'income') existing.totalIncome += tx.amount;
+      else existing.totalExpense += tx.amount;
+      existing.totalAbs += tx.amount;
+      map.set(tx.category, existing);
+    }
+    const groups = Array.from(map.values()).sort((a, b) => b.totalAbs - a.totalAbs);
+    const grandExpense = groups.reduce((s, g) => s + g.totalExpense, 0);
+    return { groups, grandExpense };
+  }, [filtered]);
+
+  const filteredTotals = useMemo(() => {
+    let inc = 0;
+    let exp = 0;
+    for (const tx of filtered) {
+      if (tx.type === 'income') inc += tx.amount;
+      else exp += tx.amount;
+    }
+    return { inc, exp };
+  }, [filtered]);
+
+  const hasActiveSubFilter =
+    selectedCategory !== 'ALL' || selectedMonth !== 'ALL' || searchQuery.trim().length > 0;
+
+  const toggleCategory = (cat: string) => {
+    setExpandedCategories((prev) => ({ ...prev, [cat]: !prev[cat] }));
+  };
+
+  const renderTransactionRow = (tx: Transaction) => {
+    const freq = getTransactionFrequency(tx);
+    const isPeriodicNonMonthly =
+      freq === 'quarterly' || freq === 'semiannual' || freq === 'yearly';
+
+    return (
+      <div
+        key={tx.id}
+        onClick={() => openEdit(tx)}
+        className="glass-card cursor-pointer hover:border-emerald-500/35 transition-all flex items-center justify-between gap-3 rounded-2xl px-3.5 py-3"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-white/[0.06] text-base">
+            {CATEGORY_EMOJI[tx.category] || '💳'}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                {tx.title}
+              </p>
+              {freq !== 'once' && (
+                <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                  <RefreshCw className="h-2.5 w-2.5" />
+                  {frequencyLabel(freq)}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {tx.category} • {tx.date}
+              {isPeriodicNonMonthly
+                ? ` • Ort. ${formatCurrency(transactionMonthlyEquivalent(tx))}/ay`
+                : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <p
+            className={`text-sm font-extrabold tabular-nums mr-1 ${
+              tx.type === 'income'
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {tx.type === 'income' ? '+' : '-'}
+            {formatCurrency(tx.amount)}
+          </p>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openEdit(tx);
+            }}
+            aria-label={`${tx.title} düzenle`}
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(tx.id);
+            }}
+            aria-label={`${tx.title} sil`}
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 transition-colors"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Gelir & Giderler
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Aylık, 3/6/12 aylık dönemlik veya tek seferlik tüm hareketlerin
+            Kategorilere göre gruplanmış harcamaların ve düzenli hareketlerin
           </p>
         </div>
         <button
@@ -146,20 +369,37 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         </button>
       </div>
 
-      {/* Summary Strip */}
+      {/* Accurate Summary Strip: Recurring Monthly vs One-Time Total */}
       <div className="grid grid-cols-2 gap-3">
         <div className="glass-card rounded-3xl p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Aylık Ort. Gelir</p>
-          <p className="mt-1 text-lg sm:text-xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {totalIncome > 0 ? '+' : ''}
-            {formatCurrency(totalIncome)}
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Düzenli Aylık Gelir
           </p>
+          <p className="mt-1 text-lg sm:text-xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
+            {summaryStats.recurringIncome > 0 ? '+' : ''}
+            {formatCurrency(summaryStats.recurringIncome)}
+          </p>
+          {summaryStats.oneTimeIncome > 0 ? (
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              Tek seferlik: +{formatCurrency(summaryStats.oneTimeIncome)}
+            </p>
+          ) : (
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              Aylık sabit gelirler
+            </p>
+          )}
         </div>
+
         <div className="glass-card rounded-3xl p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Aylık Ort. Gider</p>
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Düzenli Aylık Gider
+          </p>
           <p className="mt-1 text-lg sm:text-xl font-extrabold tabular-nums text-rose-600 dark:text-rose-400">
-            {totalExpense > 0 ? '-' : ''}
-            {formatCurrency(totalExpense)}
+            {summaryStats.recurringExpense > 0 ? '-' : ''}
+            {formatCurrency(summaryStats.recurringExpense)}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            Tek seferlik ({summaryStats.oneTimeExpenseCount}): -{formatCurrency(summaryStats.oneTimeExpense)}
           </p>
         </div>
       </div>
@@ -172,114 +412,255 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         </span>
       </div>
 
-      {/* Filter Pills */}
-      <div className="flex items-center gap-2">
-        {(
-          [
-            ['all', 'Tümü'],
-            ['income', 'Gelirler'],
-            ['expense', 'Giderler'],
-          ] as const
-        ).map(([key, label]) => (
+      {/* Type Filter + View Mode Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          {(
+            [
+              ['all', 'Tümü'],
+              ['expense', 'Giderler'],
+              ['income', 'Gelirler'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setFilter(key);
+                setSelectedCategory('ALL');
+              }}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-all ${
+                filter === key
+                  ? 'bg-slate-900 text-white dark:bg-emerald-500 dark:text-slate-950 shadow-sm'
+                  : 'glass-card text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="inline-flex rounded-xl bg-slate-200/80 dark:bg-white/[0.06] p-0.5">
           <button
-            key={key}
             type="button"
-            onClick={() => setFilter(key)}
-            className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all ${
-              filter === key
-                ? 'bg-slate-900 text-white dark:bg-emerald-500 dark:text-slate-950 shadow-sm'
-                : 'glass-card text-slate-600 dark:text-slate-300'
+            onClick={() => setViewMode('grouped')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all ${
+              viewMode === 'grouped'
+                ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
+                : 'text-slate-600 dark:text-slate-300'
             }`}
           >
-            {label}
+            <FolderKanban className="h-3.5 w-3.5" />
+            Kategoriler
           </button>
-        ))}
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all ${
+              viewMode === 'list'
+                ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+            Liste
+          </button>
+        </div>
       </div>
 
-      {/* Transaction List */}
-      <div className="space-y-2.5">
-        {filtered.length === 0 ? (
-          <div className="glass-card rounded-3xl p-10 text-center">
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Bu filtrede kayıt bulunmuyor.
-            </p>
+      {/* Search + Month Filter Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <div className="relative sm:col-span-8">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="İşlem, kişi veya kategori ara..."
+            className="w-full rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] pl-10 pr-9 py-2.5 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Aramayı temizle"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="sm:col-span-4">
+          <select
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            aria-label="Ay filtresi"
+            className="w-full rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            <option value="ALL">Tüm Aylar ({transactions.length})</option>
+            {availableMonths.map((mk) => (
+              <option key={mk} value={mk}>
+                {formatMonthKeyTR(mk)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Scrollable Category Filter Chips */}
+      {categoryChips.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('ALL')}
+            className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition-all border ${
+              selectedCategory === 'ALL'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-white/10'
+            }`}
+          >
+            Tümü ({baseFiltered.length})
+          </button>
+          {categoryChips.map((chip) => {
+            const active = selectedCategory === chip.name;
+            return (
+              <button
+                key={chip.name}
+                type="button"
+                onClick={() => setSelectedCategory(active ? 'ALL' : chip.name)}
+                className={`shrink-0 inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition-all border ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                    : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-white/10'
+                }`}
+              >
+                <span>{CATEGORY_EMOJI[chip.name] || '📦'}</span>
+                <span>{chip.name}</span>
+                <span className={active ? 'text-emerald-100' : 'text-slate-400'}>
+                  ({chip.count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Active Filter Subtotal Banner */}
+      {hasActiveSubFilter && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2 tabular-nums">
+            <span className="font-bold text-slate-700 dark:text-slate-200">
+              Seçili Toplam ({filtered.length} işlem):
+            </span>
+            {filteredTotals.exp > 0 && (
+              <span className="font-extrabold text-rose-600 dark:text-rose-400">
+                -{formatCurrency(filteredTotals.exp)}
+              </span>
+            )}
+            {filteredTotals.inc > 0 && (
+              <span className="font-extrabold text-emerald-600 dark:text-emerald-400">
+                +{formatCurrency(filteredTotals.inc)}
+              </span>
+            )}
           </div>
-        ) : (
-          filtered.map((tx) => {
-            const freq = getTransactionFrequency(tx);
-            const isPeriodicNonMonthly =
-              freq === 'quarterly' || freq === 'semiannual' || freq === 'yearly';
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory('ALL');
+              setSelectedMonth('ALL');
+              setSearchQuery('');
+            }}
+            className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
+          >
+            Filtreyi Temizle
+          </button>
+        </div>
+      )}
+
+      {/* Main Content: Grouped Category Folders OR Flat List */}
+      {filtered.length === 0 ? (
+        <div className="glass-card rounded-3xl p-10 text-center">
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Bu filtrede kayıt bulunmuyor.
+          </p>
+        </div>
+      ) : viewMode === 'grouped' && selectedCategory === 'ALL' ? (
+        <div className="space-y-3">
+          {groupedCategories.groups.map((grp) => {
+            const isOpen = Boolean(expandedCategories[grp.category]);
+            const isExpenseGroup = grp.totalExpense >= grp.totalIncome;
+            const sharePct =
+              isExpenseGroup && groupedCategories.grandExpense > 0
+                ? Math.round((grp.totalExpense / groupedCategories.grandExpense) * 100)
+                : 0;
 
             return (
-              <div
-                key={tx.id}
-                onClick={() => openEdit(tx)}
-                className="glass-card cursor-pointer hover:border-emerald-500/35 transition-all flex items-center justify-between gap-3 rounded-3xl px-4 py-3.5"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-100 dark:bg-white/[0.06] text-lg">
-                    {CATEGORY_EMOJI[tx.category] || '💳'}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                        {tx.title}
-                      </p>
-                      {freq !== 'once' && (
-                        <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-                          <RefreshCw className="h-2.5 w-2.5" />
-                          {frequencyLabel(freq)}
-                        </span>
+              <div key={grp.category} className="glass-card rounded-3xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => toggleCategory(grp.category)}
+                  className="w-full px-4 py-3.5 text-left transition-colors hover:bg-slate-100/60 dark:hover:bg-white/[0.03]"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-100 dark:bg-white/[0.06] text-xl">
+                        {CATEGORY_EMOJI[grp.category] || '📦'}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                          {grp.category}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {grp.items.length} işlem
+                          {sharePct > 0 ? ` • Giderlerin %${sharePct}'i` : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right tabular-nums">
+                        {grp.totalExpense > 0 && (
+                          <p className="text-sm sm:text-base font-extrabold text-rose-600 dark:text-rose-400">
+                            -{formatCurrency(grp.totalExpense)}
+                          </p>
+                        )}
+                        {grp.totalIncome > 0 && (
+                          <p className="text-sm sm:text-base font-extrabold text-emerald-600 dark:text-emerald-400">
+                            +{formatCurrency(grp.totalIncome)}
+                          </p>
+                        )}
+                      </div>
+                      {isOpen ? (
+                        <ChevronDown className="h-4 w-4 text-slate-400" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-slate-400" />
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {tx.category} • {tx.date}
-                      {isPeriodicNonMonthly
-                        ? ` • Ort. ${formatCurrency(transactionMonthlyEquivalent(tx))}/ay`
-                        : ''}
-                    </p>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <p
-                    className={`text-sm sm:text-base font-extrabold tabular-nums mr-1 ${
-                      tx.type === 'income'
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-rose-600 dark:text-rose-400'
-                    }`}
-                  >
-                    {tx.type === 'income' ? '+' : '-'}
-                    {formatCurrency(tx.amount)}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openEdit(tx);
-                    }}
-                    aria-label={`${tx.title} düzenle`}
-                    className="rounded-xl p-1.5 text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDelete(tx.id);
-                    }}
-                    aria-label={`${tx.title} sil`}
-                    className="rounded-xl p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 transition-colors"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                  {sharePct > 0 && (
+                    <div className="mt-2.5 h-1.5 w-full rounded-full bg-slate-200/70 dark:bg-white/[0.06] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 transition-all duration-500"
+                        style={{ width: `${Math.max(3, sharePct)}%` }}
+                      />
+                    </div>
+                  )}
+                </button>
+
+                {isOpen && (
+                  <div className="border-t border-slate-200/70 dark:border-white/[0.06] bg-slate-50/50 dark:bg-black/15 p-2.5 space-y-2">
+                    {grp.items.map((tx) => renderTransactionRow(tx))}
+                  </div>
+                )}
               </div>
             );
-          })
-        )}
-      </div>
+          })}
+        </div>
+      ) : (
+        <div className="space-y-2.5">{filtered.map((tx) => renderTransactionRow(tx))}</div>
+      )}
 
       {/* Native Bottom Sheet Modal */}
       <BottomSheet
@@ -325,7 +706,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 placeholder={
                   type === 'income'
                     ? 'Örn: Maaş, Prim, Freelance'
-                    : 'Örn: Kira, KMH Faiz, MTV, Sigorta'
+                    : 'Örn: Kira, Akaryakıt, Yemek, Havale'
                 }
                 value={title}
                 onChange={(e) => handleTitleChange(e.target.value)}

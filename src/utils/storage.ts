@@ -2,6 +2,9 @@ import { FinanceState } from '../types/finance';
 
 const STORAGE_KEY = 'herkul_finans_local_state_v1';
 
+export const DEFAULT_USD_RATE = 51.51;
+export const DEFAULT_EUR_RATE = 55.03;
+
 export function createStarterState(): FinanceState {
   const today = new Date().toISOString().slice(0, 10);
   const monthPrefix = today.slice(0, 7);
@@ -12,9 +15,9 @@ export function createStarterState(): FinanceState {
       deviceName: 'Telefonum',
       theme: 'dark',
       rates: {
-        USD: 36.5,
-        EUR: 39.2,
-        updatedAt: today,
+        USD: DEFAULT_USD_RATE,
+        EUR: DEFAULT_EUR_RATE,
+        updatedAt: '2026-12-26',
       },
     },
     transactions: [
@@ -149,16 +152,15 @@ export function createStarterState(): FinanceState {
 }
 
 export function createEmptyState(deviceName = 'Cihazım'): FinanceState {
-  const today = new Date().toISOString().slice(0, 10);
   return {
     schemaVersion: 1,
     settings: {
       deviceName,
       theme: 'dark',
       rates: {
-        USD: 36.5,
-        EUR: 39.2,
-        updatedAt: today,
+        USD: DEFAULT_USD_RATE,
+        EUR: DEFAULT_EUR_RATE,
+        updatedAt: '2026-12-26',
       },
     },
     transactions: [],
@@ -177,6 +179,9 @@ export function loadState(): FinanceState {
     }
     const parsed = JSON.parse(raw) as Partial<FinanceState>;
     const fallback = createEmptyState();
+    const rawUsd = parsed.settings?.rates?.USD;
+    const rawEur = parsed.settings?.rates?.EUR;
+    const isLegacyUntouchedRates = rawUsd === 36.5 && rawEur === 39.2;
     return {
       schemaVersion: parsed.schemaVersion ?? 1,
       transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
@@ -188,9 +193,11 @@ export function loadState(): FinanceState {
         privacyMode: Boolean(parsed.settings?.privacyMode),
         lastBackupAt: parsed.settings?.lastBackupAt,
         rates: {
-          USD: parsed.settings?.rates?.USD ?? 36.5,
-          EUR: parsed.settings?.rates?.EUR ?? 39.2,
-          updatedAt: parsed.settings?.rates?.updatedAt ?? fallback.settings.rates.updatedAt,
+          USD: isLegacyUntouchedRates ? DEFAULT_USD_RATE : (rawUsd ?? DEFAULT_USD_RATE),
+          EUR: isLegacyUntouchedRates ? DEFAULT_EUR_RATE : (rawEur ?? DEFAULT_EUR_RATE),
+          updatedAt: isLegacyUntouchedRates
+            ? '2026-12-26'
+            : (parsed.settings?.rates?.updatedAt ?? fallback.settings.rates.updatedAt),
         },
       },
     };

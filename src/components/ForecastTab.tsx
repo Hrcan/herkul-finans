@@ -57,7 +57,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
   const isSaving = forecast.avgMonthlyNet >= 0;
   const subSharePct =
     forecast.totalAnnualSpending > 0
-      ? Math.round((forecast.annualSubscriptions / forecast.totalAnnualSpending) * 100)
+      ? Math.round((forecast.totalPeriodSubscriptions / forecast.totalAnnualSpending) * 100)
       : 0;
 
   // SVG Chart geometry
@@ -453,11 +453,16 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
       {/* Annual Category Breakdown + Annual Subscriptions Ranking */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="glass-card rounded-3xl p-5">
-          <div className="flex items-center gap-2 mb-4">
-            <PieChart className="h-4 w-4 text-sky-500" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Yıllık Harcama Dağılımı
-            </h2>
+          <div className="mb-4">
+            <div className="flex items-center gap-2">
+              <PieChart className="h-4 w-4 text-sky-500" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Yıllık Harcama Dağılımı
+              </h2>
+            </div>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              Son 12 ay tek seferlik giderler + 12 aylık düzenli gider, abonelik ve taksit toplamı
+            </p>
           </div>
 
           <div className="space-y-3">

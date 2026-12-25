@@ -17,9 +17,11 @@ import {
   cycleLabel,
   daysUntilBillingDay,
   formatCurrency,
+  frequencyLabel,
   generateForecast,
   getCurrentMonthKey,
   getMonthlySummary,
+  getTransactionFrequency,
   subscriptionMonthlyTRY,
   subscriptionYearlyTRY,
 } from '../utils/finance';
@@ -49,14 +51,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   // Cashflow bar segments relative to max(income, totalOutflow)
   const barDenom = Math.max(1, summary.income, summary.totalOutflow);
-  const fixedPct = Math.round((summary.directExpenses / barDenom) * 100);
+  const fixedPct = Math.round((summary.recurringExpenses / barDenom) * 100);
+  const oneTimePct = Math.round((summary.oneTimeExpenses / barDenom) * 100);
   const subsPct = Math.round((summary.subscriptionsMonthly / barDenom) * 100);
   const instPct = Math.round((summary.installmentsMonthly / barDenom) * 100);
 
   // Donut Ring SVG data for monthly outflow breakdown
   const outflowTotal = Math.max(1, summary.totalOutflow);
   const segments = [
-    { label: 'Sabit Gider', value: summary.directExpenses, color: '#38BDF8' },
+    { label: 'Sabit Gider', value: summary.recurringExpenses, color: '#38BDF8' },
+    { label: 'Tek Seferlik (Bu Ay)', value: summary.oneTimeExpenses, color: '#A855F7' },
     { label: 'Kredi & Taksit', value: summary.installmentsMonthly, color: '#F59E0B' },
     { label: 'Abonelik', value: summary.subscriptionsMonthly, color: '#10B981' },
   ].filter((s) => s.value > 0);
@@ -110,7 +114,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   ? isPositive
                     ? `%${savingsRate} Tasarruf Oranı`
                     : `%${Math.abs(savingsRate)} Bütçe Açığı`
-                  : 'Aylık Net Nakit Akışı'}
+                  : 'Bu Ayki Net Nakit Akışı'}
               </span>
             </div>
 
@@ -123,9 +127,24 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               {formatCurrency(summary.netBalance)}
             </p>
             <p className="mt-1 text-xs text-slate-300/80">
-              {isPositive
-                ? 'Tüm gider, abonelik ve kredi taksitlerinden sonra bu ay kalan net tutar.'
-                : 'Bu ayki toplam çıkışlar gelirini aşıyor — Öngörü sekmesini kontrol et.'}
+              {summary.oneTimeExpenses > 0 ? (
+                <>
+                  Düzenli aylık net:{' '}
+                  <strong
+                    className={
+                      summary.recurringNetBalance >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                    }
+                  >
+                    {summary.recurringNetBalance >= 0 ? '+' : ''}
+                    {formatCurrency(summary.recurringNetBalance)}
+                  </strong>{' '}
+                  • Bu ay {formatCurrency(summary.oneTimeExpenses)} tek seferlik harcama dahil.
+                </>
+              ) : isPositive ? (
+                'Tüm gider, abonelik ve kredi taksitlerinden sonra bu ay kalan net tutar.'
+              ) : (
+                'Bu ayki toplam çıkışlar gelirini aşıyor — Öngörü sekmesini kontrol et.'
+              )}
             </p>
           </div>
         </div>
@@ -138,6 +157,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 className="h-full bg-sky-400 transition-all duration-500"
                 style={{ width: `${Math.min(100, fixedPct)}%` }}
                 title="Sabit Giderler"
+              />
+            )}
+            {oneTimePct > 0 && (
+              <div
+                className="h-full bg-purple-400 transition-all duration-500"
+                style={{ width: `${Math.min(100, oneTimePct)}%` }}
+                title="Bu Ayki Tek Seferlik Harcamalar"
               />
             )}
             {instPct > 0 && (
@@ -158,8 +184,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-300/85">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-sky-400" />
-              Giderler
+              Sabit Gider
             </span>
+            {summary.oneTimeExpenses > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-purple-400" />
+                Tek Seferlik
+              </span>
+            )}
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-amber-400" />
               Kredi & Taksit
@@ -178,7 +210,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <ArrowDownLeft className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-[11px] text-slate-300/80">Aylık Gelir</p>
+              <p className="text-[11px] text-slate-300/80">Bu Ay Gelir</p>
               <p className="text-base font-bold tabular-nums text-white">
                 {formatCurrency(summary.income)}
               </p>
@@ -189,7 +221,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <ArrowUpRight className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-[11px] text-slate-300/80">Toplam Çıkış</p>
+              <p className="text-[11px] text-slate-300/80">Bu Ay Toplam Çıkış</p>
               <p className="text-base font-bold tabular-nums text-white">
                 {formatCurrency(summary.totalOutflow)}
               </p>
@@ -236,7 +268,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
               <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                Aylık Çıkış
+                Bu Ay Çıkış
               </span>
               <span className="text-xs font-extrabold tabular-nums text-slate-900 dark:text-white">
                 {formatCurrency(summary.totalOutflow)}
@@ -246,7 +278,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
           <div className="flex-1 min-w-0 space-y-2.5">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Aylık Çıkış Dağılımı
+              Bu Ay Çıkış Dağılımı
             </h2>
             {segments.length === 0 ? (
               <p className="text-xs text-slate-500 dark:text-slate-400">Henüz gider kaydı yok.</p>
@@ -457,7 +489,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         {tx.title}
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {tx.category} • {tx.recurring ? 'Her ay' : tx.date}
+                        {tx.category} •{' '}
+                        {getTransactionFrequency(tx) !== 'once'
+                          ? frequencyLabel(getTransactionFrequency(tx))
+                          : tx.date}
                       </p>
                     </div>
                   </div>
