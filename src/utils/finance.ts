@@ -246,16 +246,25 @@ export function daysUntilBillingDay(billingDay: number): number {
 
 export function guessExpenseCategory(title: string): string | null {
   const t = title.toLowerCase();
+  if (/(eczane|ilaç|ilac)/.test(t)) return 'İlaç / Eczane';
+  if (/(hastane|doktor|sağlık|saglik|medical|diyet)/.test(t)) return 'Sağlık';
+  if (/(yemek|kahve|restoran|kafe|cafe|pizza|döner|doner|kebap|dondurma|yemeksepeti)/.test(t))
+    return 'Yemek / Restoran';
+  if (/(trendyol|amazon|lcw|waikiki|ikea|gratis|boyner|koton|defacto|koçtaş|vatan|teknosa|alışveriş)/.test(t))
+    return 'Alışveriş';
+  if (/(havale|eft|fast|transfer)/.test(t)) return 'Havale / EFT / Transfer';
   if (/(kmh|kredi|faiz|banka|taksit)/.test(t)) return 'Kredi / Banka';
   if (/(kart|yapılandırma|yapilandirma)/.test(t)) return 'Kredi Kartı / Yapılandırma';
   if (/(kira|aidat|ev)/.test(t)) return 'Kira / Konut';
-  if (/(elektrik|su|doğalgaz|dogalgaz|fatura|internet|cep|gsm)/.test(t)) return 'Faturalar';
-  if (/(market|migros|bim|a101|şok|sok|manav|gıda|gida)/.test(t)) return 'Market / Gıda';
-  if (/(benzin|mazot|akaryakıt|otobüs|metro|ulaşım|mtv|sigorta|kasko|bakım)/.test(t))
+  if (/(elektrik|su|doğalgaz|dogalgaz|fatura|sepaş|palgaz|turkcell|internet|cep|gsm)/.test(t))
+    return 'Faturalar';
+  if (/(market|migros|bim|a101|şok|sok|mopaş|file|carrefour|manav|gıda|gida)/.test(t))
+    return 'Market / Gıda';
+  if (/(benzin|mazot|akaryakıt|lpg|petrol|otopark|otobüs|metro|istanbulkart|kentkart|ulaşım|mtv|sigorta|kasko|bakım)/.test(t))
     return 'Ulaşım / Akaryakıt';
-  if (/(herkül|herkul|kedi|mama|kum|vet)/.test(t)) return 'Evcil Hayvan';
-  if (/(yemek|kahve|restoran|kafe)/.test(t)) return 'Yeme-İçme';
-  if (/(hastane|eczane|ilaç|doktor|sağlık)/.test(t)) return 'Sağlık';
+  if (/(herkül|herkul|kedi|mama|kum|petshop|vet)/.test(t)) return 'Evcil Hayvan';
+  if (/(unicef|vakıf|vakif|bağış|bagis)/.test(t)) return 'Bağış / Yardım';
+  if (/(atm|karekod|nakit)/.test(t)) return 'Nakit Çekim (ATM)';
   return null;
 }
 
