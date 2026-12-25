@@ -1,0 +1,221 @@
+import { FinanceState } from '../types/finance';
+
+const STORAGE_KEY = 'herkul_finans_local_state_v1';
+
+export function createStarterState(): FinanceState {
+  const today = new Date().toISOString().slice(0, 10);
+  const monthPrefix = today.slice(0, 7);
+
+  return {
+    schemaVersion: 1,
+    settings: {
+      deviceName: 'Telefonum',
+      theme: 'dark',
+      rates: {
+        USD: 36.5,
+        EUR: 39.2,
+        updatedAt: today,
+      },
+    },
+    transactions: [
+      {
+        id: 'tx-1',
+        title: 'Aylık Maaş',
+        amount: 68000,
+        type: 'income',
+        category: 'Maaş',
+        date: `${monthPrefix}-01`,
+        recurring: true,
+        note: 'Düzenli aylık gelir',
+      },
+      {
+        id: 'tx-2',
+        title: 'Ev Kirası',
+        amount: 22000,
+        type: 'expense',
+        category: 'Kira / Konut',
+        date: `${monthPrefix}-05`,
+        recurring: true,
+      },
+      {
+        id: 'tx-3',
+        title: 'Market & Mutfak',
+        amount: 11500,
+        type: 'expense',
+        category: 'Market / Gıda',
+        date: `${monthPrefix}-10`,
+        recurring: true,
+      },
+      {
+        id: 'tx-4',
+        title: 'Elektrik, Su & Doğalgaz',
+        amount: 3800,
+        type: 'expense',
+        category: 'Faturalar',
+        date: `${monthPrefix}-14`,
+        recurring: true,
+      },
+      {
+        id: 'tx-5',
+        title: 'Herkül Kedi Maması & Kum',
+        amount: 1650,
+        type: 'expense',
+        category: 'Evcil Hayvan',
+        date: `${monthPrefix}-12`,
+        recurring: true,
+        note: 'Herkül için aylık rutin 🐱',
+      },
+    ],
+    subscriptions: [
+      {
+        id: 'sub-1',
+        name: 'Spotify Duo',
+        amount: 79.99,
+        currency: 'TRY',
+        cycle: 'monthly',
+        billingDay: 8,
+        category: 'Müzik',
+        active: true,
+        color: '#10B981',
+      },
+      {
+        id: 'sub-2',
+        name: 'YouTube Premium',
+        amount: 79.99,
+        currency: 'TRY',
+        cycle: 'monthly',
+        billingDay: 15,
+        category: 'Dijital / Yayın',
+        active: true,
+        color: '#EF4444',
+      },
+      {
+        id: 'sub-3',
+        name: 'ChatGPT Plus',
+        amount: 20,
+        currency: 'USD',
+        cycle: 'monthly',
+        billingDay: 21,
+        category: 'Yapay Zeka',
+        active: true,
+        color: '#8B5CF6',
+      },
+      {
+        id: 'sub-4',
+        name: 'Google One 200GB',
+        amount: 499.99,
+        currency: 'TRY',
+        cycle: 'yearly',
+        billingDay: 27,
+        category: 'Bulut / Yazılım',
+        active: true,
+        color: '#3B82F6',
+      },
+      {
+        id: 'sub-5',
+        name: 'Ev İnterneti Fiber',
+        amount: 649,
+        currency: 'TRY',
+        cycle: 'monthly',
+        billingDay: 18,
+        category: 'İnternet / GSM',
+        active: true,
+        color: '#06B6D4',
+      },
+    ],
+    installments: [
+      {
+        id: 'inst-1',
+        title: 'Telefon Taksiti',
+        totalAmount: 36000,
+        totalMonths: 6,
+        paidMonths: 2,
+        startDate: `${monthPrefix}-01`,
+        category: 'Giyim / Kişisel',
+        active: true,
+      },
+      {
+        id: 'inst-2',
+        title: 'Kışlık Alışveriş',
+        totalAmount: 9600,
+        totalMonths: 4,
+        paidMonths: 1,
+        startDate: `${monthPrefix}-01`,
+        category: 'Giyim / Kişisel',
+        active: true,
+      },
+    ],
+  };
+}
+
+export function createEmptyState(deviceName = 'Cihazım'): FinanceState {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    schemaVersion: 1,
+    settings: {
+      deviceName,
+      theme: 'dark',
+      rates: {
+        USD: 36.5,
+        EUR: 39.2,
+        updatedAt: today,
+      },
+    },
+    transactions: [],
+    subscriptions: [],
+    installments: [],
+  };
+}
+
+export function loadState(): FinanceState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const starter = createStarterState();
+      saveState(starter);
+      return starter;
+    }
+    const parsed = JSON.parse(raw) as Partial<FinanceState>;
+    const fallback = createEmptyState();
+    return {
+      schemaVersion: parsed.schemaVersion ?? 1,
+      transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+      subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
+      installments: Array.isArray(parsed.installments) ? parsed.installments : [],
+      settings: {
+        deviceName: parsed.settings?.deviceName || fallback.settings.deviceName,
+        theme: parsed.settings?.theme || 'dark',
+        rates: {
+          USD: parsed.settings?.rates?.USD ?? 36.5,
+          EUR: parsed.settings?.rates?.EUR ?? 39.2,
+          updatedAt: parsed.settings?.rates?.updatedAt ?? fallback.settings.rates.updatedAt,
+        },
+      },
+    };
+  } catch {
+    return createStarterState();
+  }
+}
+
+export function saveState(state: FinanceState): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (err) {
+    console.error('Yerel veri kaydedilemedi:', err);
+  }
+}
+
+export function slugifyDevice(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/ğ/g, 'g')
+      .replace(/ü/g, 'u')
+      .replace(/ş/g, 's')
+      .replace(/ı/g, 'i')
+      .replace(/ö/g, 'o')
+      .replace(/ç/g, 'c')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'cihaz'
+  );
+}
