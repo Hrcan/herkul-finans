@@ -1,7 +1,7 @@
 {
   "name": "herkul-finans",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Herkül Finans — Telefon ve tablet için yerel-öncelikli kişisel finans, abonelik, taksit ve gelecek projeksiyonu uygulaması",
   "type": "module",
   "scripts": {
