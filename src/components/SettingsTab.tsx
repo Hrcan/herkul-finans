@@ -69,6 +69,23 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
     showToast(`Dosya indirildi: ${filename}`);
   };
 
+  const stampBackup = () => {
+    const nowLabel = new Date().toLocaleString('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    onUpdateState({
+      ...state,
+      settings: {
+        ...state.settings,
+        lastBackupAt: nowLabel,
+      },
+    });
+  };
+
   const handleExportJSON = () => {
     const date = new Date().toISOString().slice(0, 10);
     const slug = slugifyDevice(state.settings.deviceName);
@@ -83,6 +100,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
       null,
       2
     );
+    stampBackup();
     triggerDownload(filename, payload, 'application/json');
   };
 
@@ -98,6 +116,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
       null,
       2
     );
+    stampBackup();
     const win = window as AndroidBridgeWindow;
     if (win.HerkulAndroid?.shareText) {
       win.HerkulAndroid.shareText(`Herkül Finans Yedek (${state.settings.deviceName} - ${date})`, payload);
@@ -354,14 +373,21 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
       </form>
 
       {/* Backup & Restore Center */}
-      <section className="rounded-2xl bg-white dark:bg-slate-900/90 p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3.5">
-        <div>
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            Yedekleme & Dışa Aktarma
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Verilerin yalnızca bu cihazda tutulur. Düzenli olarak Google Drive&apos;a veya İndirilenler klasörüne yedek alabilirsin.
-          </p>
+      <section className="glass-card rounded-3xl p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Yedekleme & Dışa Aktarma
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Verilerin yalnızca bu cihazda tutulur. Düzenli olarak Google Drive&apos;a veya İndirilenler klasörüne yedek alabilirsin.
+            </p>
+          </div>
+          {state.settings.lastBackupAt && (
+            <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+              Son yedek: {state.settings.lastBackupAt}
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

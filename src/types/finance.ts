@@ -2,7 +2,9 @@ export type Currency = 'TRY' | 'USD' | 'EUR';
 
 export type TransactionType = 'income' | 'expense';
 
-export type BillingCycle = 'monthly' | 'quarterly' | 'yearly';
+export type BillingCycle = 'monthly' | 'quarterly' | 'semiannual' | 'yearly';
+
+export type TransactionFrequency = 'once' | 'monthly' | 'quarterly' | 'semiannual' | 'yearly';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
 
@@ -14,6 +16,7 @@ export interface Transaction {
   category: string;
   date: string; // YYYY-MM-DD
   recurring: boolean;
+  frequency?: TransactionFrequency;
   note?: string;
 }
 
@@ -52,6 +55,7 @@ export interface AppSettings {
   theme: ThemeMode;
   rates: ExchangeRates;
   privacyMode?: boolean;
+  lastBackupAt?: string;
 }
 
 export interface FinanceState {

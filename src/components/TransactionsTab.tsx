@@ -5,10 +5,18 @@ import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
   Transaction,
+  TransactionFrequency,
   TransactionType,
 } from '../types/finance';
-import { formatCurrency } from '../utils/finance';
+import {
+  formatCurrency,
+  frequencyLabel,
+  getTransactionFrequency,
+  guessExpenseCategory,
+  transactionMonthlyEquivalent,
+} from '../utils/finance';
 import { BottomSheet } from './BottomSheet';
+import { MoneyInput } from './MoneyInput';
 
 interface TransactionsTabProps {
   transactions: Transaction[];
@@ -16,6 +24,14 @@ interface TransactionsTabProps {
   onUpdate: (tx: Transaction) => void;
   onDelete: (id: string) => void;
 }
+
+const FREQUENCY_OPTIONS: { key: TransactionFrequency; label: string }[] = [
+  { key: 'once', label: 'Tek Sefer' },
+  { key: 'monthly', label: 'Aylık' },
+  { key: 'quarterly', label: '3 Aylık' },
+  { key: 'semiannual', label: '6 Aylık' },
+  { key: 'yearly', label: 'Yıllık' },
+];
 
 export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   transactions,
@@ -31,8 +47,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
+  const [categoryTouched, setCategoryTouched] = useState(false);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [recurring, setRecurring] = useState(true);
+  const [frequency, setFrequency] = useState<TransactionFrequency>('monthly');
 
   const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
@@ -42,8 +59,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     setTitle('');
     setAmount('');
     setCategory(EXPENSE_CATEGORIES[0]);
+    setCategoryTouched(false);
     setDate(new Date().toISOString().slice(0, 10));
-    setRecurring(true);
+    setFrequency('monthly');
     setSheetOpen(true);
   };
 
@@ -53,28 +71,39 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     setTitle(tx.title);
     setAmount(String(tx.amount));
     setCategory(tx.category);
+    setCategoryTouched(true);
     setDate(tx.date);
-    setRecurring(tx.recurring);
+    setFrequency(getTransactionFrequency(tx));
     setSheetOpen(true);
   };
 
   const handleTypeChange = (nextType: TransactionType) => {
     setType(nextType);
     setCategory(nextType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
+    setCategoryTouched(false);
+  };
+
+  const handleTitleChange = (val: string) => {
+    setTitle(val);
+    if (!editingId && !categoryTouched && type === 'expense') {
+      const guessed = guessExpenseCategory(val);
+      if (guessed) setCategory(guessed);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = parseFloat(amount.replace(',', '.'));
+    const num = parseFloat(amount);
     if (!title.trim() || Number.isNaN(num) || num <= 0) return;
 
-    const payload = {
+    const payload: Omit<Transaction, 'id'> = {
       title: title.trim(),
       amount: num,
       type,
       category,
       date,
-      recurring,
+      recurring: frequency !== 'once',
+      frequency,
     };
 
     if (editingId) {
@@ -91,10 +120,10 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
   const totalIncome = transactions
     .filter((t) => t.type === 'income')
-    .reduce((s, t) => s + t.amount, 0);
+    .reduce((s, t) => s + transactionMonthlyEquivalent(t), 0);
   const totalExpense = transactions
     .filter((t) => t.type === 'expense')
-    .reduce((s, t) => s + t.amount, 0);
+    .reduce((s, t) => s + transactionMonthlyEquivalent(t), 0);
 
   return (
     <div className="space-y-5">
@@ -104,7 +133,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             Gelir & Giderler
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Düzenli maaş, kira, fatura ve tek seferlik harcamaların
+            Aylık, 3/6/12 aylık dönemlik veya tek seferlik tüm hareketlerin
           </p>
         </div>
         <button
@@ -120,13 +149,14 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       {/* Summary Strip */}
       <div className="grid grid-cols-2 gap-3">
         <div className="glass-card rounded-3xl p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Toplam Gelir</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Aylık Ort. Gelir</p>
           <p className="mt-1 text-lg sm:text-xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
-            +{formatCurrency(totalIncome)}
+            {totalIncome > 0 ? '+' : ''}
+            {formatCurrency(totalIncome)}
           </p>
         </div>
         <div className="glass-card rounded-3xl p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Toplam Gider</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Aylık Ort. Gider</p>
           <p className="mt-1 text-lg sm:text-xl font-extrabold tabular-nums text-rose-600 dark:text-rose-400">
             {totalExpense > 0 ? '-' : ''}
             {formatCurrency(totalExpense)}
@@ -134,7 +164,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         </div>
       </div>
 
-      {/* Subtle hint against double-counting subscriptions */}
       <div className="flex items-center gap-2 rounded-2xl bg-sky-500/10 border border-sky-500/20 px-3.5 py-2.5 text-[11px] text-sky-700 dark:text-sky-300">
         <Info className="h-3.5 w-3.5 shrink-0" />
         <span>
@@ -176,70 +205,79 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             </p>
           </div>
         ) : (
-          filtered.map((tx) => (
-            <div
-              key={tx.id}
-              onClick={() => openEdit(tx)}
-              className="glass-card cursor-pointer hover:border-emerald-500/35 transition-all flex items-center justify-between gap-3 rounded-3xl px-4 py-3.5"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-100 dark:bg-white/[0.06] text-lg">
-                  {CATEGORY_EMOJI[tx.category] || '💳'}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                      {tx.title}
-                    </p>
-                    {tx.recurring && (
-                      <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-                        <RefreshCw className="h-2.5 w-2.5" />
-                        Aylık
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {tx.category} • {tx.date}
-                  </p>
-                </div>
-              </div>
+          filtered.map((tx) => {
+            const freq = getTransactionFrequency(tx);
+            const isPeriodicNonMonthly =
+              freq === 'quarterly' || freq === 'semiannual' || freq === 'yearly';
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <p
-                  className={`text-sm sm:text-base font-extrabold tabular-nums mr-1 ${
-                    tx.type === 'income'
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-rose-600 dark:text-rose-400'
-                  }`}
-                >
-                  {tx.type === 'income' ? '+' : '-'}
-                  {formatCurrency(tx.amount)}
-                </p>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openEdit(tx);
-                  }}
-                  aria-label={`${tx.title} düzenle`}
-                  className="rounded-xl p-1.5 text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(tx.id);
-                  }}
-                  aria-label={`${tx.title} sil`}
-                  className="rounded-xl p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 transition-colors"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+            return (
+              <div
+                key={tx.id}
+                onClick={() => openEdit(tx)}
+                className="glass-card cursor-pointer hover:border-emerald-500/35 transition-all flex items-center justify-between gap-3 rounded-3xl px-4 py-3.5"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-100 dark:bg-white/[0.06] text-lg">
+                    {CATEGORY_EMOJI[tx.category] || '💳'}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        {tx.title}
+                      </p>
+                      {freq !== 'once' && (
+                        <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                          <RefreshCw className="h-2.5 w-2.5" />
+                          {frequencyLabel(freq)}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {tx.category} • {tx.date}
+                      {isPeriodicNonMonthly
+                        ? ` • Ort. ${formatCurrency(transactionMonthlyEquivalent(tx))}/ay`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <p
+                    className={`text-sm sm:text-base font-extrabold tabular-nums mr-1 ${
+                      tx.type === 'income'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {tx.type === 'income' ? '+' : '-'}
+                    {formatCurrency(tx.amount)}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openEdit(tx);
+                    }}
+                    aria-label={`${tx.title} düzenle`}
+                    className="rounded-xl p-1.5 text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDelete(tx.id);
+                    }}
+                    aria-label={`${tx.title} sil`}
+                    className="rounded-xl p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 transition-colors"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -247,7 +285,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       <BottomSheet
         open={sheetOpen}
         title={editingId ? 'İşlemi Düzenle' : 'Yeni Gelir / Gider'}
-        subtitle="Düzenli işlemler gelecek öngörüne otomatik yansır"
+        subtitle="Aylık veya 3/6/12 aylık dönemlik ödemeler öngörüye otomatik yansır"
         onClose={() => setSheetOpen(false)}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -284,9 +322,13 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <input
                 type="text"
                 required
-                placeholder={type === 'income' ? 'Örn: Maaş, Freelance' : 'Örn: Kira, Market, Elektrik'}
+                placeholder={
+                  type === 'income'
+                    ? 'Örn: Maaş, Prim, Freelance'
+                    : 'Örn: Kira, KMH Faiz, MTV, Sigorta'
+                }
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => handleTitleChange(e.target.value)}
                 className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
@@ -296,22 +338,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                   Tutar (₺)
                 </label>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min="0"
-                  required
-                  placeholder="0"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
+                <MoneyInput value={amount} onChange={setAmount} required suffix="₺" />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Tarih
+                  Tarih / İlk Ödeme
                 </label>
                 <input
                   type="date"
@@ -328,7 +360,10 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               </label>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  setCategory(e.target.value);
+                  setCategoryTouched(true);
+                }}
                 className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {categories.map((cat) => (
@@ -339,19 +374,30 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 ))}
               </select>
             </div>
-          </div>
 
-          <label className="flex items-center gap-2.5 cursor-pointer select-none rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] px-3.5 py-3">
-            <input
-              type="checkbox"
-              checked={recurring}
-              onChange={(e) => setRecurring(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 accent-emerald-500"
-            />
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Her ay düzenli tekrarlanır (Gelecek projeksiyonuna dahil edilir)
-            </span>
-          </label>
+            {/* Periodic Frequency Selector */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                Ödeme Sıklığı (Dönemlik Seçenekler)
+              </label>
+              <div className="grid grid-cols-5 gap-1.5">
+                {FREQUENCY_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setFrequency(opt.key)}
+                    className={`rounded-xl py-2 px-1 text-[11px] font-bold transition-all border ${
+                      frequency === opt.key
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                        : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-white/10'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
 
           <div className="flex gap-2.5 pt-2">
             <button

@@ -5,6 +5,7 @@ import {
   Installment,
   Subscription,
   Transaction,
+  TransactionFrequency,
 } from '../types/finance';
 
 export function toTRY(amount: number, currency: Currency, rates: ExchangeRates): number {
@@ -13,9 +14,39 @@ export function toTRY(amount: number, currency: Currency, rates: ExchangeRates):
   return amount;
 }
 
+export function getTransactionFrequency(tx: Transaction): TransactionFrequency {
+  if (tx.frequency) return tx.frequency;
+  return tx.recurring ? 'monthly' : 'once';
+}
+
+export function frequencyLabel(freq: TransactionFrequency): string {
+  if (freq === 'monthly') return 'Aylık';
+  if (freq === 'quarterly') return '3 Aylık';
+  if (freq === 'semiannual') return '6 Aylık';
+  if (freq === 'yearly') return 'Yıllık';
+  return 'Tek Seferlik';
+}
+
+export function transactionMonthlyEquivalent(tx: Transaction): number {
+  const freq = getTransactionFrequency(tx);
+  if (freq === 'yearly') return tx.amount / 12;
+  if (freq === 'semiannual') return tx.amount / 6;
+  if (freq === 'quarterly') return tx.amount / 3;
+  return tx.amount;
+}
+
+export function transactionAnnualEquivalent(tx: Transaction): number {
+  const freq = getTransactionFrequency(tx);
+  if (freq === 'monthly') return tx.amount * 12;
+  if (freq === 'quarterly') return tx.amount * 4;
+  if (freq === 'semiannual') return tx.amount * 2;
+  return tx.amount; // yearly or once
+}
+
 export function subscriptionMonthlyTRY(sub: Subscription, rates: ExchangeRates): number {
   const inTry = toTRY(sub.amount, sub.currency, rates);
   if (sub.cycle === 'yearly') return inTry / 12;
+  if (sub.cycle === 'semiannual') return inTry / 6;
   if (sub.cycle === 'quarterly') return inTry / 3;
   return inTry;
 }
@@ -23,6 +54,7 @@ export function subscriptionMonthlyTRY(sub: Subscription, rates: ExchangeRates):
 export function subscriptionYearlyTRY(sub: Subscription, rates: ExchangeRates): number {
   const inTry = toTRY(sub.amount, sub.currency, rates);
   if (sub.cycle === 'yearly') return inTry;
+  if (sub.cycle === 'semiannual') return inTry * 2;
   if (sub.cycle === 'quarterly') return inTry * 4;
   return inTry * 12;
 }
@@ -76,27 +108,18 @@ export function getCurrentMonthKey(): string {
 }
 
 export function getMonthlySummary(state: FinanceState, monthKey: string) {
-  const monthTxs = state.transactions.filter(
-    (t) => getMonthKey(t.date) === monthKey || t.recurring
-  );
+  const relevantTxs = state.transactions.filter((t) => {
+    const freq = getTransactionFrequency(t);
+    return freq !== 'once' || getMonthKey(t.date) === monthKey;
+  });
 
-  // Deduplicate if a recurring transaction also falls in the selected month
-  const seen = new Set<string>();
-  const uniqueTxs: Transaction[] = [];
-  for (const tx of monthTxs) {
-    if (!seen.has(tx.id)) {
-      seen.add(tx.id);
-      uniqueTxs.push(tx);
-    }
-  }
-
-  const income = uniqueTxs
+  const income = relevantTxs
     .filter((t) => t.type === 'income')
-    .reduce((s, t) => s + t.amount, 0);
+    .reduce((s, t) => s + transactionMonthlyEquivalent(t), 0);
 
-  const directExpenses = uniqueTxs
+  const directExpenses = relevantTxs
     .filter((t) => t.type === 'expense')
-    .reduce((s, t) => s + t.amount, 0);
+    .reduce((s, t) => s + transactionMonthlyEquivalent(t), 0);
 
   const subscriptionsMonthly = totalSubscriptionsMonthlyTRY(
     state.subscriptions,
@@ -154,6 +177,7 @@ export function installmentFinishMonthLabel(inst: Installment): string {
 
 export function cycleLabel(cycle: Subscription['cycle']): string {
   if (cycle === 'yearly') return 'Yıllık';
+  if (cycle === 'semiannual') return '6 Aylık';
   if (cycle === 'quarterly') return '3 Aylık';
   return 'Aylık';
 }
@@ -164,6 +188,37 @@ export function daysUntilBillingDay(billingDay: number): number {
   if (billingDay >= today) return billingDay - today;
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   return daysInMonth - today + billingDay;
+}
+
+export function guessExpenseCategory(title: string): string | null {
+  const t = title.toLowerCase();
+  if (/(kmh|kredi|faiz|banka|taksit)/.test(t)) return 'Kredi / Banka';
+  if (/(kart|yapılandırma|yapilandirma)/.test(t)) return 'Kredi Kartı / Yapılandırma';
+  if (/(kira|aidat|ev)/.test(t)) return 'Kira / Konut';
+  if (/(elektrik|su|doğalgaz|dogalgaz|fatura|internet|cep|gsm)/.test(t)) return 'Faturalar';
+  if (/(market|migros|bim|a101|şok|sok|manav|gıda|gida)/.test(t)) return 'Market / Gıda';
+  if (/(benzin|mazot|akaryakıt|otobüs|metro|ulaşım|mtv|sigorta|kasko|bakım)/.test(t))
+    return 'Ulaşım / Akaryakıt';
+  if (/(herkül|herkul|kedi|mama|kum|vet)/.test(t)) return 'Evcil Hayvan';
+  if (/(yemek|kahve|restoran|kafe)/.test(t)) return 'Yeme-İçme';
+  if (/(hastane|eczane|ilaç|doktor|sağlık)/.test(t)) return 'Sağlık';
+  return null;
+}
+
+export function guessSubscriptionCategory(name: string): string | null {
+  const n = name.toLowerCase();
+  if (/(internet|fiber|cep|gsm|hat|turkcell|vodafone|telekom|superonline|turknet)/.test(n))
+    return 'İnternet / GSM';
+  if (/(claude|chatgpt|gpt|gemini|copilot|perplexity|cursor|midjourney)/.test(n))
+    return 'Yapay Zeka';
+  if (/(netflix|youtube|disney|prime|blutv|exxen|gain|mubi|apple tv)/.test(n))
+    return 'Dijital / Yayın';
+  if (/(spotify|apple music|tidal|deezer)/.test(n)) return 'Müzik';
+  if (/(icloud|google one|dropbox|canva|adobe|office|microsoft|notion)/.test(n))
+    return 'Bulut / Yazılım';
+  if (/(playstation|xbox|steam|game pass|ps plus)/.test(n)) return 'Oyun';
+  if (/(gym|spor|macfit|pilates)/.test(n)) return 'Spor / Sağlık';
+  return null;
 }
 
 export interface ForecastMonth {
@@ -193,31 +248,25 @@ const MONTH_NAMES_TR = [
   'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
 ];
 
+function occursInMonth(tx: Transaction, targetYear: number, targetMonthZeroIdx: number): boolean {
+  const freq = getTransactionFrequency(tx);
+  if (freq === 'monthly') return true;
+  const txYear = parseInt(tx.date.slice(0, 4), 10) || targetYear;
+  const txMonth = (parseInt(tx.date.slice(5, 7), 10) || 1) - 1;
+  if (freq === 'once') {
+    return txYear === targetYear && txMonth === targetMonthZeroIdx;
+  }
+  const diffMonths = (targetYear - txYear) * 12 + (targetMonthZeroIdx - txMonth);
+  const step = freq === 'quarterly' ? 3 : freq === 'semiannual' ? 6 : 12;
+  return ((diffMonths % step) + step) % step === 0;
+}
+
 export function generateForecast(
   state: FinanceState,
   horizonMonths = 12,
   extraMonthlyIncome = 0,
   extraMonthlyExpense = 0
 ): ForecastResult {
-  const recurringIncome = state.transactions
-    .filter((t) => t.type === 'income' && t.recurring)
-    .reduce((s, t) => s + t.amount, 0);
-
-  // Fallback to all income if user hasn't marked any as recurring
-  const baseIncome =
-    recurringIncome > 0
-      ? recurringIncome
-      : state.transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-
-  const recurringExpense = state.transactions
-    .filter((t) => t.type === 'expense' && t.recurring)
-    .reduce((s, t) => s + t.amount, 0);
-
-  const baseExpense =
-    recurringExpense > 0
-      ? recurringExpense
-      : state.transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-
   const monthlySubs = totalSubscriptionsMonthlyTRY(state.subscriptions, state.settings.rates);
   const annualSubscriptions = totalSubscriptionsYearlyTRY(state.subscriptions, state.settings.rates);
 
@@ -227,7 +276,19 @@ export function generateForecast(
 
   for (let i = 0; i < horizonMonths; i++) {
     const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-    const label = `${MONTH_NAMES_TR[d.getMonth()]} ${String(d.getFullYear()).slice(-2)}`;
+    const y = d.getFullYear();
+    const m = d.getMonth();
+    const label = `${MONTH_NAMES_TR[m]} ${String(y).slice(-2)}`;
+
+    let monthIncome = extraMonthlyIncome;
+    let monthExpense = extraMonthlyExpense;
+
+    for (const tx of state.transactions) {
+      if (occursInMonth(tx, y, m)) {
+        if (tx.type === 'income') monthIncome += tx.amount;
+        else monthExpense += tx.amount;
+      }
+    }
 
     let instPayment = 0;
     const finishingInstallments: string[] = [];
@@ -243,17 +304,15 @@ export function generateForecast(
       }
     }
 
-    const income = baseIncome + extraMonthlyIncome;
-    const fixedExpenses = baseExpense + extraMonthlyExpense;
-    const totalOutflow = fixedExpenses + monthlySubs + instPayment;
-    const net = income - totalOutflow;
+    const totalOutflow = monthExpense + monthlySubs + instPayment;
+    const net = monthIncome - totalOutflow;
     cumulative += net;
 
     months.push({
       index: i + 1,
       label,
-      income,
-      fixedExpenses,
+      income: monthIncome,
+      fixedExpenses: monthExpense,
       subscriptions: monthlySubs,
       installments: instPayment,
       totalOutflow,
@@ -301,7 +360,7 @@ export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[]
 
   for (const tx of state.transactions) {
     if (tx.type !== 'expense') continue;
-    const annual = tx.recurring ? tx.amount * 12 : tx.amount;
+    const annual = transactionAnnualEquivalent(tx);
     map.set(tx.category, (map.get(tx.category) ?? 0) + annual);
   }
 
@@ -310,7 +369,6 @@ export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[]
     map.set('Abonelikler', (map.get('Abonelikler') ?? 0) + annualSubs);
   }
 
-  // Installment payments over the next 12 months
   let inst12 = 0;
   for (const inst of state.installments) {
     if (!inst.active) continue;
@@ -333,4 +391,3 @@ export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[]
       color: SLICE_COLORS[idx % SLICE_COLORS.length],
     }));
 }
-

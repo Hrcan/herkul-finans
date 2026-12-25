@@ -186,6 +186,7 @@ export function loadState(): FinanceState {
         deviceName: parsed.settings?.deviceName || fallback.settings.deviceName,
         theme: parsed.settings?.theme || 'dark',
         privacyMode: Boolean(parsed.settings?.privacyMode),
+        lastBackupAt: parsed.settings?.lastBackupAt,
         rates: {
           USD: parsed.settings?.rates?.USD ?? 36.5,
           EUR: parsed.settings?.rates?.EUR ?? 39.2,

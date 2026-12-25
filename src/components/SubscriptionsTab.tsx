@@ -13,12 +13,14 @@ import {
   cycleLabel,
   daysUntilBillingDay,
   formatCurrency,
+  guessSubscriptionCategory,
   subscriptionMonthlyTRY,
   subscriptionYearlyTRY,
   totalSubscriptionsMonthlyTRY,
   totalSubscriptionsYearlyTRY,
 } from '../utils/finance';
 import { BottomSheet } from './BottomSheet';
+import { MoneyInput } from './MoneyInput';
 
 interface SubscriptionsTabProps {
   subscriptions: Subscription[];
@@ -28,6 +30,21 @@ interface SubscriptionsTabProps {
   onToggle: (id: string) => void;
   onDelete: (id: string) => void;
 }
+
+const QUICK_DAYS = [1, 5, 10, 15, 20, 25];
+
+const SUB_PRESETS: { name: string; category: string; color: string; currency: Currency }[] = [
+  { name: 'Claude', category: 'Yapay Zeka', color: '#F59E0B', currency: 'USD' },
+  { name: 'ChatGPT', category: 'Yapay Zeka', color: '#10B981', currency: 'USD' },
+  { name: 'Gemini', category: 'Yapay Zeka', color: '#3B82F6', currency: 'TRY' },
+  { name: 'YouTube', category: 'Dijital / Yayın', color: '#EF4444', currency: 'TRY' },
+  { name: 'Spotify', category: 'Müzik', color: '#10B981', currency: 'TRY' },
+  { name: 'Netflix', category: 'Dijital / Yayın', color: '#EC4899', currency: 'TRY' },
+  { name: 'Canva', category: 'Bulut / Yazılım', color: '#8B5CF6', currency: 'TRY' },
+  { name: 'Google One', category: 'Bulut / Yazılım', color: '#6366F1', currency: 'TRY' },
+  { name: 'Ev İnterneti', category: 'İnternet / GSM', color: '#06B6D4', currency: 'TRY' },
+  { name: 'Cep Hattı', category: 'İnternet / GSM', color: '#3B82F6', currency: 'TRY' },
+];
 
 export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
   subscriptions,
@@ -45,6 +62,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
   const [cycle, setCycle] = useState<BillingCycle>('monthly');
   const [billingDay, setBillingDay] = useState('15');
   const [category, setCategory] = useState(SUBSCRIPTION_CATEGORIES[0]);
+  const [categoryTouched, setCategoryTouched] = useState(false);
   const [color, setColor] = useState(SUBSCRIPTION_COLORS[0]);
 
   const monthlyTotal = totalSubscriptionsMonthlyTRY(subscriptions, rates);
@@ -59,6 +77,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
     setCycle('monthly');
     setBillingDay('15');
     setCategory(SUBSCRIPTION_CATEGORIES[0]);
+    setCategoryTouched(false);
     setColor(SUBSCRIPTION_COLORS[subscriptions.length % SUBSCRIPTION_COLORS.length]);
     setSheetOpen(true);
   };
@@ -71,13 +90,22 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
     setCycle(sub.cycle);
     setBillingDay(String(sub.billingDay));
     setCategory(sub.category);
+    setCategoryTouched(true);
     setColor(sub.color);
     setSheetOpen(true);
   };
 
+  const handleNameChange = (val: string) => {
+    setName(val);
+    if (!editingId && !categoryTouched) {
+      const guessed = guessSubscriptionCategory(val);
+      if (guessed) setCategory(guessed);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = parseFloat(amount.replace(',', '.'));
+    const num = parseFloat(amount);
     const day = Math.min(31, Math.max(1, parseInt(billingDay, 10) || 1));
     if (!name.trim() || Number.isNaN(num) || num <= 0) return;
 
@@ -109,7 +137,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
             Abonelikler
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            TL, USD ve EUR aboneliklerinin aylık ve yıllık toplam maliyeti
+            Aylık, 3/6/12 aylık TL, USD ve EUR aboneliklerinin yıllık maliyeti
           </p>
         </div>
         <button
@@ -265,34 +293,24 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
       <BottomSheet
         open={sheetOpen}
         title={editingId ? 'Aboneliği Düzenle' : 'Yeni Abonelik'}
-        subtitle="TL, USD veya EUR — yıllık toplam yük otomatik hesaplanır"
+        subtitle="Aylık, 3/6/12 aylık — yıllık toplam yük otomatik hesaplanır"
         onClose={() => setSheetOpen(false)}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Quick Popular Presets */}
           {!editingId && (
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
                 Hızlı Şablonlar
               </p>
               <div className="flex flex-wrap gap-1.5">
-                {[
-                  { name: 'Claude', category: 'Yapay Zeka', color: '#F59E0B', currency: 'USD' as Currency },
-                  { name: 'ChatGPT', category: 'Yapay Zeka', color: '#10B981', currency: 'USD' as Currency },
-                  { name: 'Gemini', category: 'Yapay Zeka', color: '#3B82F6', currency: 'TRY' as Currency },
-                  { name: 'YouTube', category: 'Dijital / Yayın', color: '#EF4444', currency: 'TRY' as Currency },
-                  { name: 'Spotify', category: 'Müzik', color: '#10B981', currency: 'TRY' as Currency },
-                  { name: 'Netflix', category: 'Dijital / Yayın', color: '#EC4899', currency: 'TRY' as Currency },
-                  { name: 'Canva', category: 'Bulut / Yazılım', color: '#8B5CF6', currency: 'TRY' as Currency },
-                  { name: 'iCloud+', category: 'Bulut / Yazılım', color: '#06B6D4', currency: 'TRY' as Currency },
-                  { name: 'Google One', category: 'Bulut / Yazılım', color: '#6366F1', currency: 'TRY' as Currency },
-                ].map((preset) => (
+                {SUB_PRESETS.map((preset) => (
                   <button
                     key={preset.name}
                     type="button"
                     onClick={() => {
                       setName(preset.name);
                       setCategory(preset.category);
+                      setCategoryTouched(true);
                       setColor(preset.color);
                       setCurrency(preset.currency);
                     }}
@@ -317,9 +335,9 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
               <input
                 type="text"
                 required
-                placeholder="Örn: Claude, Netflix, Spotify, YouTube"
+                placeholder="Örn: Claude, Ev İnterneti, Cep Hattı, Netflix"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => handleNameChange(e.target.value)}
                 className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
@@ -329,17 +347,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                   Ücret
                 </label>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min="0"
-                  required
-                  placeholder="0"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
+                <MoneyInput value={amount} onChange={setAmount} required />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -357,24 +365,38 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Ödeme Periyodu
-                </label>
-                <select
-                  value={cycle}
-                  onChange={(e) => setCycle(e.target.value as BillingCycle)}
-                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                >
-                  <option value="monthly">Aylık</option>
-                  <option value="quarterly">3 Aylık</option>
-                  <option value="yearly">Yıllık</option>
-                </select>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                Ödeme Periyodu
+              </label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(
+                  [
+                    ['monthly', 'Aylık'],
+                    ['quarterly', '3 Aylık'],
+                    ['semiannual', '6 Aylık'],
+                    ['yearly', 'Yıllık'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setCycle(key)}
+                    className={`rounded-xl py-2 text-xs font-bold border transition-all ${
+                      cycle === key
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                        : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-white/10'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
+            </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Yenileme Günü (1-31)
                 </label>
                 <input
@@ -385,8 +407,24 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
                   placeholder="15"
                   value={billingDay}
                   onChange={(e) => setBillingDay(e.target.value.replace(/^0+/, ''))}
-                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-16 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1 text-center text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
+              </div>
+              <div className="grid grid-cols-6 gap-1.5">
+                {QUICK_DAYS.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setBillingDay(String(d))}
+                    className={`rounded-xl py-1.5 text-xs font-bold tabular-nums transition-all ${
+                      billingDay === String(d)
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {d}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -396,7 +434,10 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
               </label>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  setCategory(e.target.value);
+                  setCategoryTouched(true);
+                }}
                 className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {SUBSCRIPTION_CATEGORIES.map((cat) => (

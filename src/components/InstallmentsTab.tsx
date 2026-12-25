@@ -11,6 +11,7 @@ import {
   totalInstallmentsRemainingDebt,
 } from '../utils/finance';
 import { BottomSheet } from './BottomSheet';
+import { MoneyInput } from './MoneyInput';
 
 interface InstallmentsTabProps {
   installments: Installment[];
@@ -19,6 +20,9 @@ interface InstallmentsTabProps {
   onIncrementPaid: (id: string) => void;
   onDelete: (id: string) => void;
 }
+
+const QUICK_MONTHS = [3, 6, 9, 12, 18, 24, 36];
+const QUICK_DAYS = [1, 5, 10, 15, 20, 25];
 
 export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   installments,
@@ -30,7 +34,8 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
-  const [totalAmount, setTotalAmount] = useState('');
+  const [amountMode, setAmountMode] = useState<'total' | 'monthly'>('total');
+  const [rawAmount, setRawAmount] = useState('');
   const [totalMonths, setTotalMonths] = useState('12');
   const [paidMonths, setPaidMonths] = useState('0');
   const [paymentDay, setPaymentDay] = useState('15');
@@ -42,7 +47,8 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   const openNew = () => {
     setEditingId(null);
     setTitle('');
-    setTotalAmount('');
+    setAmountMode('total');
+    setRawAmount('');
     setTotalMonths('12');
     setPaidMonths('0');
     setPaymentDay('15');
@@ -53,7 +59,8 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   const openEdit = (inst: Installment) => {
     setEditingId(inst.id);
     setTitle(inst.title);
-    setTotalAmount(String(inst.totalAmount));
+    setAmountMode('total');
+    setRawAmount(String(inst.totalAmount));
     setTotalMonths(String(inst.totalMonths));
     setPaidMonths(String(inst.paidMonths));
     setPaymentDay(String(inst.paymentDay ?? 15));
@@ -61,19 +68,36 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     setSheetOpen(true);
   };
 
+  // Live preview math
+  const parsedAmt = parseFloat(rawAmount) || 0;
+  const parsedMonths = Math.max(1, parseInt(totalMonths, 10) || 1);
+  const parsedPaid = Math.min(parsedMonths, Math.max(0, parseInt(paidMonths, 10) || 0));
+  const computedTotal = amountMode === 'total' ? parsedAmt : parsedAmt * parsedMonths;
+  const computedMonthly = computedTotal / parsedMonths;
+  const computedRemMonths = Math.max(0, parsedMonths - parsedPaid);
+  const computedRemDebt = computedMonthly * computedRemMonths;
+  const previewFinish = installmentFinishMonthLabel({
+    id: 'preview',
+    title: '',
+    totalAmount: computedTotal,
+    totalMonths: parsedMonths,
+    paidMonths: parsedPaid,
+    startDate: '',
+    category,
+    active: true,
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const amt = parseFloat(totalAmount.replace(',', '.'));
-    const months = Math.max(1, parseInt(totalMonths, 10) || 1);
-    const paid = Math.min(months, Math.max(0, parseInt(paidMonths, 10) || 0));
+    if (!title.trim() || computedTotal <= 0) return;
+
     const pDay = Math.min(31, Math.max(1, parseInt(paymentDay, 10) || 15));
-    if (!title.trim() || Number.isNaN(amt) || amt <= 0) return;
 
     const payload = {
       title: title.trim(),
-      totalAmount: amt,
-      totalMonths: months,
-      paidMonths: paid,
+      totalAmount: Math.round(computedTotal * 100) / 100,
+      totalMonths: parsedMonths,
+      paidMonths: parsedPaid,
       paymentDay: pDay,
       startDate: new Date().toISOString().slice(0, 10),
       category,
@@ -239,7 +263,6 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                   </div>
                 </div>
 
-                {/* Exact Finish Month + Early Payoff Impact */}
                 {!done && (
                   <div className="mt-3 pt-2.5 border-t border-slate-200/60 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
@@ -263,7 +286,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
       <BottomSheet
         open={sheetOpen}
         title={editingId ? 'Kredi / Taksiti Düzenle' : 'Yeni Kredi veya Taksit'}
-        subtitle="Bitiş ayı ve ödeme günü takvime otomatik eklenir"
+        subtitle="Toplam tutar veya aylık taksit tutarıyla kolayca hesapla"
         onClose={() => setSheetOpen(false)}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -282,27 +305,45 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
               />
             </div>
 
+            {/* Entry Mode Toggle: Total vs Monthly */}
             <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Toplam Tutar (₺)
-              </label>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                required
-                placeholder="0"
-                value={totalAmount}
-                onChange={(e) => setTotalAmount(e.target.value)}
-                className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {amountMode === 'total' ? 'Toplam Tutar (₺)' : 'Aylık Taksit Tutarı (₺)'}
+                </label>
+                <div className="inline-flex rounded-xl bg-slate-100 dark:bg-white/[0.06] p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setAmountMode('total')}
+                    className={`rounded-lg px-2.5 py-1 transition-all ${
+                      amountMode === 'total'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-500 dark:text-slate-300'
+                    }`}
+                  >
+                    Toplam
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAmountMode('monthly')}
+                    className={`rounded-lg px-2.5 py-1 transition-all ${
+                      amountMode === 'monthly'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-500 dark:text-slate-300'
+                    }`}
+                  >
+                    Aylık
+                  </button>
+                </div>
+              </div>
+              <MoneyInput value={rawAmount} onChange={setRawAmount} required suffix="₺" />
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Toplam Ay
+            {/* Quick Total Months Selector */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Toplam Taksit (Ay)
                 </label>
                 <input
                   type="number"
@@ -312,12 +353,32 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                   placeholder="12"
                   value={totalMonths}
                   onChange={(e) => setTotalMonths(e.target.value.replace(/^0+/, ''))}
-                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-16 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1 text-center text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+              <div className="grid grid-cols-7 gap-1">
+                {QUICK_MONTHS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setTotalMonths(String(m))}
+                    className={`rounded-xl py-1.5 text-xs font-bold tabular-nums transition-all ${
+                      totalMonths === String(m)
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Paid Months + Payment Day */}
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Ödenen
+                  Ödenen Taksit
                 </label>
                 <input
                   type="number"
@@ -335,12 +396,12 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                     const cleaned = e.target.value.replace(/^0+(?=\d)/, '');
                     setPaidMonths(cleaned);
                   }}
-                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-2.5 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Ödeme Günü
+                  Ödeme Günü (1-31)
                 </label>
                 <input
                   type="number"
@@ -350,9 +411,26 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                   placeholder="15"
                   value={paymentDay}
                   onChange={(e) => setPaymentDay(e.target.value.replace(/^0+/, ''))}
-                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-2.5 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+            </div>
+
+            <div className="grid grid-cols-6 gap-1.5">
+              {QUICK_DAYS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setPaymentDay(String(d))}
+                  className={`rounded-xl py-1.5 text-xs font-bold tabular-nums transition-all ${
+                    paymentDay === String(d)
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {d}. gün
+                </button>
+              ))}
             </div>
 
             <div>
@@ -374,7 +452,22 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
             </div>
           </div>
 
-          <div className="flex gap-2.5 pt-2">
+          {/* Live Calculation Preview Strip */}
+          {computedTotal > 0 && (
+            <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+              <span className="text-slate-700 dark:text-slate-200">
+                Aylık: <strong className="text-emerald-600 dark:text-emerald-400">{formatCurrency(computedMonthly)}</strong>
+              </span>
+              <span className="text-slate-700 dark:text-slate-200">
+                Kalan: <strong>{formatCurrency(computedRemDebt)}</strong>
+              </span>
+              <span className="text-slate-600 dark:text-slate-300">
+                Bitiş: <strong>{previewFinish}</strong>
+              </span>
+            </div>
+          )}
+
+          <div className="flex gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => setSheetOpen(false)}

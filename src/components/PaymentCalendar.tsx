@@ -100,6 +100,18 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
   const selectedItems = itemsByDay.get(selectedDay) ?? [];
   const selectedTotal = selectedItems.reduce((s, i) => s + i.amount, 0);
 
+  const nearestPayment = useMemo(() => {
+    for (let offset = 0; offset < daysInMonth; offset++) {
+      const d = ((today - 1 + offset) % daysInMonth) + 1;
+      const list = itemsByDay.get(d);
+      if (list && list.length > 0) {
+        const total = list.reduce((s, i) => s + i.amount, 0);
+        return { day: d, total, count: list.length };
+      }
+    }
+    return null;
+  }, [itemsByDay, today, daysInMonth]);
+
   const cells: (number | null)[] = [
     ...Array.from({ length: firstDayOffset }, () => null),
     ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
@@ -218,9 +230,20 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
         </div>
 
         {selectedItems.length === 0 ? (
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Bu güne planlı ödeme görünmüyor.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Bu güne planlı ödeme görünmüyor.
+            </p>
+            {nearestPayment && nearestPayment.day !== selectedDay && (
+              <button
+                type="button"
+                onClick={() => setSelectedDay(nearestPayment.day)}
+                className="rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums transition-colors"
+              >
+                En yakın: Ayın {nearestPayment.day}. günü ({formatCurrency(nearestPayment.total)}) →
+              </button>
+            )}
+          </div>
         ) : (
           <div className="space-y-1.5">
             {selectedItems.map((item) => (
