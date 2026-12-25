@@ -73,6 +73,8 @@ export const EXPENSE_CATEGORIES = [
   'Kira / Konut',
   'Market / Gıda',
   'Faturalar',
+  'Kredi / Banka',
+  'Kredi Kartı / Yapılandırma',
   'Ulaşım / Akaryakıt',
   'Yeme-İçme',
   'Sağlık',
@@ -83,14 +85,25 @@ export const EXPENSE_CATEGORIES = [
   'Diğer Gider',
 ];
 
+export const LOAN_CATEGORIES = [
+  'Kredi / Banka',
+  'Kredi Kartı / Yapılandırma',
+  'Elektronik / Telefon',
+  'Ev / Beyaz Eşya',
+  'Araç / Taşıt',
+  'Alışveriş / Giyim',
+  'Eğitim / Sağlık',
+  'Diğer Borç',
+];
+
 export const SUBSCRIPTION_CATEGORIES = [
+  'Yapay Zeka',
   'Dijital / Yayın',
   'Bulut / Yazılım',
-  'Yapay Zeka',
   'Müzik',
+  'İnternet / GSM',
   'Oyun',
   'Spor / Sağlık',
-  'İnternet / GSM',
   'Diğer',
 ];
 
@@ -104,3 +117,39 @@ export const SUBSCRIPTION_COLORS = [
   '#06B6D4',
   '#6366F1',
 ];
+
+export const CATEGORY_EMOJI: Record<string, string> = {
+  'Maaş': '💼',
+  'Freelance / Ek Gelir': '💻',
+  'Yatırım / Faiz': '📈',
+  'Kira Geliri': '🏠',
+  'Prim / İkramiye': '🎁',
+  'Diğer Gelir': '✨',
+  'Kira / Konut': '🏠',
+  'Market / Gıda': '🛒',
+  'Faturalar': '⚡',
+  'Kredi / Banka': '🏦',
+  'Kredi Kartı / Yapılandırma': '💳',
+  'Ulaşım / Akaryakıt': '🚗',
+  'Yeme-İçme': '☕',
+  'Sağlık': '🩺',
+  'Giyim / Kişisel': '🛍️',
+  'Eğlence / Hobi': '🎬',
+  'Eğitim': '📚',
+  'Evcil Hayvan': '🐱',
+  'Diğer Gider': '📦',
+  'Elektronik / Telefon': '📱',
+  'Ev / Beyaz Eşya': '🛋️',
+  'Araç / Taşıt': '🚘',
+  'Alışveriş / Giyim': '🛍️',
+  'Eğitim / Sağlık': '🎓',
+  'Diğer Borç': '📋',
+  'Yapay Zeka': '🤖',
+  'Dijital / Yayın': '📺',
+  'Bulut / Yazılım': '☁️',
+  'Müzik': '🎵',
+  'İnternet / GSM': '📡',
+  'Oyun': '🎮',
+  'Spor / Sağlık': '🏋️',
+  'Diğer': '🔖',
+};

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { CheckCircle2, CreditCard, Plus, Trash2 } from 'lucide-react';
-import { EXPENSE_CATEGORIES, Installment } from '../types/finance';
+import { CheckCircle2, CreditCard, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CATEGORY_EMOJI, Installment, LOAN_CATEGORIES } from '../types/finance';
 import {
   formatCurrency,
   installmentMonthlyPayment,
@@ -9,10 +9,12 @@ import {
   totalInstallmentsMonthlyTRY,
   totalInstallmentsRemainingDebt,
 } from '../utils/finance';
+import { BottomSheet } from './BottomSheet';
 
 interface InstallmentsTabProps {
   installments: Installment[];
   onAdd: (inst: Omit<Installment, 'id'>) => void;
+  onUpdate: (inst: Installment) => void;
   onIncrementPaid: (id: string) => void;
   onDelete: (id: string) => void;
 }
@@ -20,18 +22,40 @@ interface InstallmentsTabProps {
 export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   installments,
   onAdd,
+  onUpdate,
   onIncrementPaid,
   onDelete,
 }) => {
-  const [showForm, setShowForm] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [totalAmount, setTotalAmount] = useState('');
-  const [totalMonths, setTotalMonths] = useState('6');
+  const [totalMonths, setTotalMonths] = useState('12');
   const [paidMonths, setPaidMonths] = useState('0');
-  const [category, setCategory] = useState(EXPENSE_CATEGORIES[6]);
+  const [category, setCategory] = useState(LOAN_CATEGORIES[0]);
 
   const monthlyTotal = totalInstallmentsMonthlyTRY(installments);
   const remainingDebt = totalInstallmentsRemainingDebt(installments);
+
+  const openNew = () => {
+    setEditingId(null);
+    setTitle('');
+    setTotalAmount('');
+    setTotalMonths('12');
+    setPaidMonths('0');
+    setCategory(LOAN_CATEGORIES[0]);
+    setSheetOpen(true);
+  };
+
+  const openEdit = (inst: Installment) => {
+    setEditingId(inst.id);
+    setTitle(inst.title);
+    setTotalAmount(String(inst.totalAmount));
+    setTotalMonths(String(inst.totalMonths));
+    setPaidMonths(String(inst.paidMonths));
+    setCategory(inst.category);
+    setSheetOpen(true);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,7 +64,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     const paid = Math.min(months, Math.max(0, parseInt(paidMonths, 10) || 0));
     if (!title.trim() || Number.isNaN(amt) || amt <= 0) return;
 
-    onAdd({
+    const payload = {
       title: title.trim(),
       totalAmount: amt,
       totalMonths: months,
@@ -48,161 +72,70 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
       startDate: new Date().toISOString().slice(0, 10),
       category,
       active: true,
-    });
-    setTitle('');
-    setTotalAmount('');
-    setTotalMonths('6');
-    setPaidMonths('0');
-    setShowForm(false);
+    };
+
+    if (editingId) {
+      const existing = installments.find((i) => i.id === editingId);
+      onUpdate({
+        ...payload,
+        id: editingId,
+        startDate: existing?.startDate ?? payload.startDate,
+      });
+    } else {
+      onAdd(payload);
+    }
+    setSheetOpen(false);
   };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Taksit Takibi</h1>
+          <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Kredi & Taksit
+          </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Kredi kartı ve alışveriş taksitlerinin bitiş takvimi
+            Banka kredileri, kart yapılandırma ve alışveriş taksitlerin
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setShowForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors"
+          onClick={openNew}
+          className="inline-flex items-center gap-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-600/20 transition-all active:scale-95"
         >
           <Plus className="h-4 w-4" />
-          Taksit Ekle
+          Kredi / Taksit Ekle
         </button>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        <div className="rounded-2xl bg-white dark:bg-slate-900/90 p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-500/20 via-amber-500/10 to-orange-500/5 border border-amber-500/30 p-5 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+            <span className="text-[11px] font-bold text-slate-600 dark:text-amber-200/80 uppercase tracking-wider">
               Kalan Toplam Borç
             </span>
             <CreditCard className="h-4 w-4 text-amber-500" />
           </div>
-          <p className="mt-2 text-2xl sm:text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
+          <p className="mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums text-slate-900 dark:text-white">
             {formatCurrency(remainingDebt)}
           </p>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-slate-900/90 p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-            Bu Ayki Taksit Ödemesi
+        <div className="glass-card rounded-3xl p-5">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+            Bu Ayki Toplam Ödeme
           </span>
-          <p className="mt-2 text-2xl sm:text-3xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+          <p className="mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
             {formatCurrency(monthlyTotal)}
           </p>
         </div>
       </div>
 
-      {showForm && (
-        <form
-          onSubmit={handleSubmit}
-          className="rounded-2xl bg-white dark:bg-slate-900 p-5 border border-emerald-500/30 shadow-lg space-y-4"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Taksit Başlığı
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="Örn: Laptop, Telefon, Beyaz Eşya"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Toplam Tutar (₺)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                required
-                placeholder="0"
-                value={totalAmount}
-                onChange={(e) => setTotalAmount(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                  Toplam Taksit
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="60"
-                  value={totalMonths}
-                  onChange={(e) => setTotalMonths(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                  Ödenen Taksit
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={paidMonths}
-                  onChange={(e) => setPaidMonths(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Kategori
-              </label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                {EXPENSE_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="rounded-xl px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              Vazgeç
-            </button>
-            <button
-              type="submit"
-              className="rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2 text-sm font-semibold text-white"
-            >
-              Kaydet
-            </button>
-          </div>
-        </form>
-      )}
-
       <div className="space-y-3">
         {installments.length === 0 ? (
-          <div className="rounded-2xl bg-white dark:bg-slate-900/90 p-8 text-center border border-slate-200/80 dark:border-slate-800">
+          <div className="glass-card rounded-3xl p-10 text-center">
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Aktif taksit kaydı bulunmuyor.
+              Aktif kredi veya taksit kaydı bulunmuyor.
             </p>
           </div>
         ) : (
@@ -216,60 +149,83 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
             return (
               <div
                 key={inst.id}
-                className="rounded-2xl bg-white dark:bg-slate-900/90 p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm"
+                onClick={() => openEdit(inst)}
+                className="glass-card cursor-pointer hover:border-amber-500/40 transition-all rounded-3xl p-4"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm font-bold text-slate-900 dark:text-white">
-                        {inst.title}
-                      </p>
-                      {done && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Bitti
-                        </span>
-                      )}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-lg">
+                      {CATEGORY_EMOJI[inst.category] || '🏦'}
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      {inst.paidMonths} / {inst.totalMonths} taksit ödendi • Aylık{' '}
-                      <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
-                        {formatCurrency(monthly)}
-                      </span>
-                    </p>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {inst.title}
+                        </p>
+                        {done && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Bitti
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {inst.paidMonths}/{inst.totalMonths} •{' '}
+                        <span className="font-bold text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
+                          {formatCurrency(monthly)}/ay
+                        </span>
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1 shrink-0">
                     {!done && (
                       <button
                         type="button"
-                        onClick={() => onIncrementPaid(inst.id)}
-                        className="rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 transition-colors"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onIncrementPaid(inst.id);
+                        }}
+                        className="rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 px-2.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition-colors"
                       >
                         +1 Öde
                       </button>
                     )}
                     <button
                       type="button"
-                      onClick={() => onDelete(inst.id)}
-                      aria-label={`${inst.title} sil`}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 transition-colors"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEdit(inst);
+                      }}
+                      aria-label={`${inst.title} düzenle`}
+                      className="rounded-xl p-1.5 text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete(inst.id);
+                      }}
+                      aria-label={`${inst.title} sil`}
+                      className="rounded-xl p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 transition-colors"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
 
-                <div className="mt-3">
-                  <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div className="mt-3.5">
+                  <div className="h-2 w-full rounded-full bg-slate-200/70 dark:bg-white/[0.06] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all"
-                      style={{ width: `${pct}%` }}
+                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
+                      style={{ width: `${Math.max(2, pct)}%` }}
                     />
                   </div>
                   <div className="mt-1.5 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                     <span>%{pct} tamamlandı ({remMonths} ay kaldı)</span>
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
                       Kalan: {formatCurrency(remDebt)}
                     </span>
                   </div>
@@ -279,6 +235,119 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
           })
         )}
       </div>
+
+      {/* Bottom Sheet Modal */}
+      <BottomSheet
+        open={sheetOpen}
+        title={editingId ? 'Kredi / Taksiti Düzenle' : 'Yeni Kredi veya Taksit'}
+        subtitle="Bitiş ayı gelecek projeksiyonuna otomatik yansır"
+        onClose={() => setSheetOpen(false)}
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Başlık
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Örn: İhtiyaç Kredisi, Kart Yapılandırma, Telefon"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Toplam Tutar (₺)
+              </label>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                required
+                placeholder="0"
+                value={totalAmount}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setTotalAmount(e.target.value)}
+                className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Toplam Taksit (Ay)
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  max="120"
+                  value={totalMonths}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setTotalMonths(e.target.value.replace(/^0+/, ''))}
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Ödenen Taksit
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  value={paidMonths}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => {
+                    const cleaned = e.target.value.replace(/^0+(?=\d)/, '');
+                    setPaidMonths(cleaned);
+                  }}
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Kategori
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                {LOAN_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {CATEGORY_EMOJI[cat] ? `${CATEGORY_EMOJI[cat]} ` : ''}
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setSheetOpen(false)}
+              className="flex-1 rounded-2xl bg-slate-100 dark:bg-slate-800 py-3 text-sm font-semibold text-slate-700 dark:text-slate-300"
+            >
+              Vazgeç
+            </button>
+            <button
+              type="submit"
+              className="flex-1 rounded-2xl bg-emerald-600 hover:bg-emerald-500 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-600/20"
+            >
+              {editingId ? 'Güncelle' : 'Kaydet'}
+            </button>
+          </div>
+        </form>
+      </BottomSheet>
     </div>
   );
 };

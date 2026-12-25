@@ -10,7 +10,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { FinanceState, Installment, Subscription, Transaction } from './types/finance';
-import { loadState, saveState } from './utils/storage';
+import { createEmptyState, loadState, saveState } from './utils/storage';
 import { HerkulLogo } from './components/HerkulLogo';
 import { DashboardTab } from './components/DashboardTab';
 import { TransactionsTab } from './components/TransactionsTab';
@@ -36,6 +36,7 @@ interface AndroidThemeWindow extends Window {
 export default function App() {
   const [state, setState] = useState<FinanceState>(() => loadState());
   const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   useEffect(() => {
     saveState(state);
@@ -49,13 +50,40 @@ export default function App() {
 
     document.documentElement.classList.toggle('dark', isDark);
 
-    const themeColor = isDark ? '#0B1120' : '#F8FAFC';
+    const themeColor = isDark ? '#070B14' : '#F4F6FA';
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', themeColor);
 
     const win = window as AndroidThemeWindow;
     win.HerkulAndroid?.setThemeColors?.(themeColor, !isDark);
   }, [state.settings.theme]);
+
+  // Hide mobile floating bottom nav when Android keyboard opens
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        const type = (e.target as HTMLInputElement).type;
+        if (type !== 'range' && type !== 'checkbox') {
+          setKeyboardOpen(true);
+        }
+      }
+    };
+    const onFocusOut = () => {
+      setTimeout(() => {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT') {
+          setKeyboardOpen(false);
+        }
+      }, 120);
+    };
+    window.addEventListener('focusin', onFocusIn);
+    window.addEventListener('focusout', onFocusOut);
+    return () => {
+      window.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('focusout', onFocusOut);
+    };
+  }, []);
 
   const toggleQuickTheme = () => {
     setState((prev) => ({
@@ -67,10 +95,24 @@ export default function App() {
     }));
   };
 
+  const clearSampleData = () => {
+    const empty = createEmptyState(state.settings.deviceName);
+    empty.settings.theme = state.settings.theme;
+    empty.settings.rates = state.settings.rates;
+    setState(empty);
+  };
+
   const addTransaction = (tx: Omit<Transaction, 'id'>) => {
     setState((prev) => ({
       ...prev,
       transactions: [{ ...tx, id: `tx-${Date.now()}` }, ...prev.transactions],
+    }));
+  };
+
+  const updateTransaction = (updated: Transaction) => {
+    setState((prev) => ({
+      ...prev,
+      transactions: prev.transactions.map((t) => (t.id === updated.id ? updated : t)),
     }));
   };
 
@@ -85,6 +127,13 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       subscriptions: [{ ...sub, id: `sub-${Date.now()}` }, ...prev.subscriptions],
+    }));
+  };
+
+  const updateSubscription = (updated: Subscription) => {
+    setState((prev) => ({
+      ...prev,
+      subscriptions: prev.subscriptions.map((s) => (s.id === updated.id ? updated : s)),
     }));
   };
 
@@ -111,6 +160,13 @@ export default function App() {
     }));
   };
 
+  const updateInstallment = (updated: Installment) => {
+    setState((prev) => ({
+      ...prev,
+      installments: prev.installments.map((i) => (i.id === updated.id ? updated : i)),
+    }));
+  };
+
   const incrementInstallmentPaid = (id: string) => {
     setState((prev) => ({
       ...prev,
@@ -128,12 +184,12 @@ export default function App() {
   };
 
   const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
-    { key: 'dashboard', label: 'Özet', icon: <LayoutDashboard className="h-5 w-5" /> },
-    { key: 'forecast', label: 'Öngörü', icon: <LineChart className="h-5 w-5" /> },
-    { key: 'transactions', label: 'İşlemler', icon: <Receipt className="h-5 w-5" /> },
-    { key: 'subscriptions', label: 'Abonelik', icon: <Repeat className="h-5 w-5" /> },
-    { key: 'installments', label: 'Taksit', icon: <CreditCard className="h-5 w-5" /> },
-    { key: 'settings', label: 'Ayarlar', icon: <Settings className="h-5 w-5" /> },
+    { key: 'dashboard', label: 'Özet', icon: <LayoutDashboard className="h-[18px] w-[18px]" /> },
+    { key: 'forecast', label: 'Öngörü', icon: <LineChart className="h-[18px] w-[18px]" /> },
+    { key: 'transactions', label: 'İşlem', icon: <Receipt className="h-[18px] w-[18px]" /> },
+    { key: 'subscriptions', label: 'Abonelik', icon: <Repeat className="h-[18px] w-[18px]" /> },
+    { key: 'installments', label: 'Kredi', icon: <CreditCard className="h-[18px] w-[18px]" /> },
+    { key: 'settings', label: 'Ayarlar', icon: <Settings className="h-[18px] w-[18px]" /> },
   ];
 
   const isDarkActive =
@@ -143,17 +199,17 @@ export default function App() {
       window.matchMedia('(prefers-color-scheme: dark)').matches);
 
   return (
-    <div className="min-h-dvh bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex">
+    <div className="min-h-dvh bg-[#F4F6FA] dark:bg-[#070B14] text-slate-900 dark:text-slate-100 flex">
       {/* Tablet / Desktop Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-950/80 backdrop-blur-md z-30">
-        <div className="p-5 flex items-center gap-3 border-b border-slate-200/70 dark:border-slate-800/70">
-          <HerkulLogo className="h-10 w-10 shrink-0 rounded-xl shadow-sm" />
+      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200/80 dark:border-white/[0.06] bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-xl z-30">
+        <div className="p-5 flex items-center gap-3 border-b border-slate-200/70 dark:border-white/[0.06]">
+          <HerkulLogo className="h-10 w-10 shrink-0 rounded-2xl shadow-md" />
           <div className="min-w-0">
-            <p className="text-base font-bold tracking-tight text-slate-900 dark:text-white truncate">
+            <p className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
               Herkül Finans
             </p>
-            <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-              v1.2.0 • {state.settings.deviceName}
+            <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              v1.3.0 • {state.settings.deviceName}
             </p>
           </div>
         </div>
@@ -166,10 +222,10 @@ export default function App() {
                 key={item.key}
                 type="button"
                 onClick={() => setActiveTab(item.key)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-bold transition-all ${
                   active
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.04]'
                 }`}
               >
                 {item.icon}
@@ -179,13 +235,17 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200/70 dark:border-slate-800/70">
+        <div className="p-4 border-t border-slate-200/70 dark:border-white/[0.06]">
           <button
             type="button"
             onClick={toggleQuickTheme}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-100 dark:bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
+            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-slate-100 dark:bg-white/[0.05] px-3.5 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.09] transition-colors"
           >
-            {isDarkActive ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-500" />}
+            {isDarkActive ? (
+              <Sun className="h-4 w-4 text-amber-400" />
+            ) : (
+              <Moon className="h-4 w-4 text-indigo-500" />
+            )}
             {isDarkActive ? 'Açık Temaya Geç' : 'Koyu Temaya Geç'}
           </button>
         </div>
@@ -194,17 +254,17 @@ export default function App() {
       {/* Main Column */}
       <div className="flex-1 flex flex-col md:pl-64 min-w-0">
         {/* Mobile Header */}
-        <header className="md:hidden sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-[#0B1120]/90 backdrop-blur-md safe-top">
+        <header className="md:hidden sticky top-0 z-30 border-b border-slate-200/70 dark:border-white/[0.06] bg-[#F4F6FA]/85 dark:bg-[#070B14]/85 backdrop-blur-xl safe-top">
           <div className="px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <HerkulLogo className="h-9 w-9 shrink-0 rounded-xl shadow-sm" />
+              <HerkulLogo className="h-9 w-9 shrink-0 rounded-xl shadow-md" />
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
+                  <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
                     Herkül Finans
                   </span>
-                  <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                    v1.2.0
+                  <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                    v1.3.0
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -217,22 +277,31 @@ export default function App() {
               type="button"
               onClick={toggleQuickTheme}
               aria-label="Temayı değiştir"
-              className="rounded-xl p-2 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200"
+              className="rounded-2xl p-2.5 bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.07] text-slate-700 dark:text-slate-200 shadow-sm"
             >
-              {isDarkActive ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-500" />}
+              {isDarkActive ? (
+                <Sun className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Moon className="h-4 w-4 text-indigo-500" />
+              )}
             </button>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 py-5 pb-24 md:pb-10">
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 py-5 pb-28 md:pb-10">
           {activeTab === 'dashboard' && (
-            <DashboardTab state={state} onNavigate={(t) => setActiveTab(t)} />
+            <DashboardTab
+              state={state}
+              onNavigate={(t) => setActiveTab(t)}
+              onClearSampleData={clearSampleData}
+            />
           )}
           {activeTab === 'forecast' && <ForecastTab state={state} />}
           {activeTab === 'transactions' && (
             <TransactionsTab
               transactions={state.transactions}
               onAdd={addTransaction}
+              onUpdate={updateTransaction}
               onDelete={deleteTransaction}
             />
           )}
@@ -241,6 +310,7 @@ export default function App() {
               subscriptions={state.subscriptions}
               rates={state.settings.rates}
               onAdd={addSubscription}
+              onUpdate={updateSubscription}
               onToggle={toggleSubscription}
               onDelete={deleteSubscription}
             />
@@ -249,6 +319,7 @@ export default function App() {
             <InstallmentsTab
               installments={state.installments}
               onAdd={addInstallment}
+              onUpdate={updateInstallment}
               onIncrementPaid={incrementInstallmentPaid}
               onDelete={deleteInstallment}
             />
@@ -258,29 +329,31 @@ export default function App() {
           )}
         </main>
 
-        {/* Mobile Bottom Navigation */}
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md safe-bottom">
-          <div className="grid grid-cols-6 px-1 pt-2">
-            {navItems.map((item) => {
-              const active = activeTab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setActiveTab(item.key)}
-                  className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl transition-colors ${
-                    active
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  {item.icon}
-                  <span className="text-[10px] font-semibold">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        {/* Floating Glass Pill Bottom Navigation (auto-hides when keyboard opens) */}
+        {!keyboardOpen && (
+          <nav className="md:hidden fixed bottom-3 inset-x-3 z-30 rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white/90 dark:bg-[#0D1424]/92 backdrop-blur-xl shadow-2xl shadow-slate-950/30 px-1.5 py-1.5">
+            <div className="grid grid-cols-6 gap-0.5">
+              {navItems.map((item) => {
+                const active = activeTab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setActiveTab(item.key)}
+                    className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-2xl transition-all ${
+                      active
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {item.icon}
+                    <span className="text-[10px] font-bold leading-none mt-0.5">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
       </div>
     </div>
   );

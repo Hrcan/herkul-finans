@@ -20,10 +20,19 @@ interface ForecastTabProps {
   state: FinanceState;
 }
 
+function shortTRY(val: number): string {
+  const abs = Math.abs(val);
+  const sign = val < 0 ? '-' : '';
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}${Math.round(abs / 1_000)}B`;
+  return `${sign}${Math.round(abs)}`;
+}
+
 export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
   const [horizon, setHorizon] = useState<3 | 6 | 12>(12);
   const [extraIncome, setExtraIncome] = useState(0);
   const [extraExpense, setExtraExpense] = useState(0);
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
   const forecast = useMemo(
     () => generateForecast(state, horizon, extraIncome, extraExpense),
@@ -53,8 +62,9 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
 
   // SVG Chart geometry
   const chartW = 640;
-  const chartH = 210;
-  const padX = 28;
+  const chartH = 215;
+  const padLeft = 48;
+  const padRight = 22;
   const padY = 22;
   const values = forecast.months.map((m) => m.cumulative);
   const minVal = Math.min(0, ...values);
@@ -63,10 +73,9 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
 
   const toX = (idx: number) =>
     forecast.months.length <= 1
-      ? chartW / 2
-      : padX + (idx / (forecast.months.length - 1)) * (chartW - padX * 2);
-  const toY = (val: number) =>
-    padY + ((maxVal - val) / range) * (chartH - padY * 2);
+      ? (padLeft + chartW - padRight) / 2
+      : padLeft + (idx / (forecast.months.length - 1)) * (chartW - padLeft - padRight);
+  const toY = (val: number) => padY + ((maxVal - val) / range) * (chartH - padY * 2);
 
   const zeroY = toY(0);
   const linePoints = forecast.months.map((m, i) => `${toX(i)},${toY(m.cumulative)}`).join(' ');
@@ -77,26 +86,34 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
           .join(' L ')} L ${toX(forecast.months.length - 1)},${zeroY} Z`
       : '';
 
+  const activeMonth =
+    selectedIdx !== null && forecast.months[selectedIdx]
+      ? forecast.months[selectedIdx]
+      : forecast.months[forecast.months.length - 1];
+
   return (
     <div className="space-y-5">
       {/* Header & Horizon Switch */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-            Gelecek Öngörüsü & Yıllık Analiz
+          <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Gelecek Öngörüsü
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Aylık ortalama birikim veya borç tahmini ve yıllık harcama röntgeni
+            Aylık ortalama birikim veya borç tahmini & yıllık harcama röntgeni
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl bg-slate-200/80 dark:bg-slate-800 p-1">
+        <div className="inline-flex rounded-2xl bg-slate-200/80 dark:bg-white/[0.06] p-1">
           {([3, 6, 12] as const).map((h) => (
             <button
               key={h}
               type="button"
-              onClick={() => setHorizon(h)}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              onClick={() => {
+                setHorizon(h);
+                setSelectedIdx(null);
+              }}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
                 horizon === h
                   ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
                   : 'text-slate-600 dark:text-slate-300'
@@ -111,14 +128,14 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
       {/* Key Forecast KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div
-          className={`rounded-2xl p-5 border shadow-sm ${
+          className={`rounded-3xl p-5 border shadow-sm ${
             isSaving
-              ? 'bg-emerald-500/10 border-emerald-500/30'
-              : 'bg-rose-500/10 border-rose-500/30'
+              ? 'bg-gradient-to-br from-emerald-500/15 to-teal-500/5 border-emerald-500/30'
+              : 'bg-gradient-to-br from-rose-500/15 to-orange-500/5 border-rose-500/30'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
               Aylık Ort. {isSaving ? 'Birikim' : 'Açık / Borç'}
             </span>
             {isSaving ? (
@@ -128,7 +145,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
             )}
           </div>
           <p
-            className={`mt-2 text-2xl sm:text-3xl font-bold tabular-nums ${
+            className={`mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums ${
               isSaving ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
             }`}
           >
@@ -140,15 +157,15 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
           </p>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-slate-900/90 p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+        <div className="glass-card rounded-3xl p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {horizon} Ay Sonu Toplam
             </span>
             <Sparkles className="h-4 w-4 text-emerald-500" />
           </div>
           <p
-            className={`mt-2 text-2xl sm:text-3xl font-bold tabular-nums ${
+            className={`mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums ${
               forecast.totalPeriodNet >= 0
                 ? 'text-slate-900 dark:text-white'
                 : 'text-rose-600 dark:text-rose-400'
@@ -162,95 +179,142 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
           </p>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-slate-900/90 p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+        <div className="glass-card rounded-3xl p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {horizon} Aylık Toplam Harcama
             </span>
             <CalendarRange className="h-4 w-4 text-sky-500" />
           </div>
-          <p className="mt-2 text-2xl sm:text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
+          <p className="mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums text-slate-900 dark:text-white">
             {formatCurrency(forecast.totalAnnualSpending)}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Abonelik payı: <span className="font-semibold text-emerald-500">%{subSharePct}</span>
+            Abonelik payı: <span className="font-bold text-emerald-500">%{subSharePct}</span>
           </p>
         </div>
       </div>
 
       {/* Cumulative Forecast SVG Area Chart */}
-      <section className="rounded-2xl bg-white dark:bg-slate-900/90 p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
-        <div className="flex items-center justify-between mb-3">
+      <section className="glass-card rounded-3xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Kümülatif Birikim / Borç Projeksiyonu ({horizon} Ay)
+              Kümülatif Birikim / Borç Grafiği
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Taksitlerin bittiği aylarda aylık nakit akışın otomatik olarak iyileşir
+              Noktalara dokunarak ay bazlı detayı görebilirsin
             </p>
           </div>
+          {activeMonth && (
+            <div className="rounded-xl bg-slate-100 dark:bg-white/[0.06] px-3 py-1.5 text-xs tabular-nums">
+              <span className="font-bold text-slate-700 dark:text-slate-200">
+                {activeMonth.label}:
+              </span>{' '}
+              <span
+                className={`font-extrabold ${
+                  activeMonth.cumulative >= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {activeMonth.cumulative >= 0 ? '+' : ''}
+                {formatCurrency(activeMonth.cumulative)}
+              </span>
+            </div>
+          )}
         </div>
 
-        <div className="w-full overflow-x-auto">
+        <div className="w-full">
           <svg
             viewBox={`0 0 ${chartW} ${chartH + 26}`}
-            className="w-full h-52 min-w-[320px]"
+            className="w-full h-52"
             role="img"
             aria-label="Kümülatif birikim ve borç grafiği"
           >
             <defs>
               <linearGradient id="forecastGradPos" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#10B981" stopOpacity="0.35" />
-                <stop offset="100%" stopColor="#10B981" stopOpacity="0.02" />
+                <stop offset="0%" stopColor="#10B981" stopOpacity="0.38" />
+                <stop offset="100%" stopColor="#10B981" stopOpacity="0.01" />
               </linearGradient>
               <linearGradient id="forecastGradNeg" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#F43F5E" stopOpacity="0.35" />
-                <stop offset="100%" stopColor="#F43F5E" stopOpacity="0.02" />
+                <stop offset="0%" stopColor="#F43F5E" stopOpacity="0.38" />
+                <stop offset="100%" stopColor="#F43F5E" stopOpacity="0.01" />
               </linearGradient>
             </defs>
 
+            {/* Y-axis subtle guides */}
+            {[maxVal, (maxVal + minVal) / 2, minVal].map((v, idx) => (
+              <g key={idx}>
+                <line
+                  x1={padLeft}
+                  y1={toY(v)}
+                  x2={chartW - padRight}
+                  y2={toY(v)}
+                  stroke="currentColor"
+                  className="text-slate-200 dark:text-white/[0.07]"
+                  strokeDasharray="3 4"
+                  strokeWidth="1"
+                />
+                <text
+                  x={padLeft - 8}
+                  y={toY(v) + 4}
+                  textAnchor="end"
+                  fontSize="10"
+                  className="fill-slate-400 tabular-nums"
+                >
+                  {shortTRY(v)}
+                </text>
+              </g>
+            ))}
+
             {/* Zero baseline */}
             <line
-              x1={padX}
+              x1={padLeft}
               y1={zeroY}
-              x2={chartW - padX}
+              x2={chartW - padRight}
               y2={zeroY}
               stroke="currentColor"
-              className="text-slate-300 dark:text-slate-700"
-              strokeDasharray="4 4"
+              className="text-slate-400 dark:text-slate-600"
               strokeWidth="1.5"
             />
 
-            {/* Area */}
+            {/* Area & Line */}
             <path
               d={areaPath}
               fill={forecast.totalPeriodNet >= 0 ? 'url(#forecastGradPos)' : 'url(#forecastGradNeg)'}
             />
-
-            {/* Line */}
             <polyline
               fill="none"
               stroke={forecast.totalPeriodNet >= 0 ? '#10B981' : '#F43F5E'}
-              strokeWidth="3"
+              strokeWidth="3.2"
               strokeLinecap="round"
               strokeLinejoin="round"
               points={linePoints}
             />
 
-            {/* Points & X-axis labels */}
+            {/* Interactive Points */}
             {forecast.months.map((m, i) => {
               const cx = toX(i);
               const cy = toY(m.cumulative);
-              const showLabel = horizon <= 6 || i % 2 === 0 || i === forecast.months.length - 1;
+              const isSelected = selectedIdx === i;
+              const isLast = i === forecast.months.length - 1;
+              const isSecondLast = i === forecast.months.length - 2;
+              const showLabel = horizon <= 6 || isLast || (i % 2 === 0 && !isSecondLast);
               return (
-                <g key={m.label}>
+                <g
+                  key={m.label}
+                  onClick={() => setSelectedIdx(i)}
+                  className="cursor-pointer"
+                >
+                  <circle cx={cx} cy={cy} r="14" fill="transparent" />
                   <circle
                     cx={cx}
                     cy={cy}
-                    r={m.finishingInstallments.length > 0 ? 5.5 : 3.5}
+                    r={isSelected ? 6.5 : m.finishingInstallments.length > 0 ? 5.5 : 3.8}
                     fill={m.cumulative >= 0 ? '#10B981' : '#F43F5E'}
-                    stroke="#0B1120"
-                    strokeWidth="1.5"
+                    stroke="#070B14"
+                    strokeWidth="2"
                   />
                   {showLabel && (
                     <text
@@ -258,7 +322,11 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
                       y={chartH + 16}
                       textAnchor="middle"
                       fontSize="11"
-                      className="fill-slate-500 dark:fill-slate-400"
+                      className={
+                        isSelected
+                          ? 'fill-emerald-500 font-bold'
+                          : 'fill-slate-500 dark:fill-slate-400'
+                      }
                     >
                       {m.label}
                     </text>
@@ -277,7 +345,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
               .map((m) => (
                 <span
                   key={m.label}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
                 >
                   🎉 {m.label}: {m.finishingInstallments.join(', ')} bitiyor
                 </span>
@@ -286,8 +354,8 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
         )}
       </section>
 
-      {/* What-If Simulator */}
-      <section className="rounded-2xl bg-white dark:bg-slate-900/90 p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
+      {/* What-If Simulator with LIVE Inline Result Banner */}
+      <section className="glass-card rounded-3xl p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="h-4 w-4 text-emerald-500" />
@@ -302,11 +370,45 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
                 setExtraIncome(0);
                 setExtraExpense(0);
               }}
-              className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+              className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
             >
               Sıfırla
             </button>
           )}
+        </div>
+
+        {/* Live Result Strip right inside the simulator */}
+        <div className="grid grid-cols-2 gap-2.5 rounded-2xl bg-slate-100/80 dark:bg-white/[0.04] p-3">
+          <div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Simüle Aylık Ortalama
+            </p>
+            <p
+              className={`text-base font-extrabold tabular-nums ${
+                forecast.avgMonthlyNet >= 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {forecast.avgMonthlyNet >= 0 ? '+' : ''}
+              {formatCurrency(forecast.avgMonthlyNet)}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {horizon} Ay Sonu Tahmini
+            </p>
+            <p
+              className={`text-base font-extrabold tabular-nums ${
+                forecast.totalPeriodNet >= 0
+                  ? 'text-slate-900 dark:text-white'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {forecast.totalPeriodNet >= 0 ? '+' : ''}
+              {formatCurrency(forecast.totalPeriodNet)}
+            </p>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -320,7 +422,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
             <input
               type="range"
               min="0"
-              max="30000"
+              max="50000"
               step="500"
               value={extraIncome}
               onChange={(e) => setExtraIncome(Number(e.target.value))}
@@ -330,7 +432,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
 
           <div>
             <div className="flex justify-between text-xs mb-1.5">
-              <span className="text-slate-600 dark:text-slate-300">Yeni Aylık Gider / Abonelik</span>
+              <span className="text-slate-600 dark:text-slate-300">Yeni Aylık Gider / Taksit</span>
               <span className="font-bold tabular-nums text-rose-600 dark:text-rose-400">
                 +{formatCurrency(extraExpense)}
               </span>
@@ -338,7 +440,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
             <input
               type="range"
               min="0"
-              max="30000"
+              max="50000"
               step="500"
               value={extraExpense}
               onChange={(e) => setExtraExpense(Number(e.target.value))}
@@ -349,8 +451,8 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
       </section>
 
       {/* Annual Category Breakdown + Annual Subscriptions Ranking */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <section className="rounded-2xl bg-white dark:bg-slate-900/90 p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <section className="glass-card rounded-3xl p-5">
           <div className="flex items-center gap-2 mb-4">
             <PieChart className="h-4 w-4 text-sky-500" />
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -362,17 +464,17 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
             {categories.map((cat) => (
               <div key={cat.category}>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="font-medium text-slate-700 dark:text-slate-200">
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
                     {cat.category}
                   </span>
-                  <span className="tabular-nums font-semibold text-slate-900 dark:text-white">
+                  <span className="tabular-nums font-bold text-slate-900 dark:text-white">
                     {formatCurrency(cat.annualAmount)}{' '}
                     <span className="text-slate-400 font-normal">(%{cat.percent})</span>
                   </span>
                 </div>
-                <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div className="h-2 w-full rounded-full bg-slate-200/70 dark:bg-white/[0.06] overflow-hidden">
                   <div
-                    className="h-full rounded-full"
+                    className="h-full rounded-full transition-all duration-500"
                     style={{ width: `${Math.max(3, cat.percent)}%`, backgroundColor: cat.color }}
                   />
                 </div>
@@ -381,7 +483,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
           </div>
         </section>
 
-        <section className="rounded-2xl bg-white dark:bg-slate-900/90 p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+        <section className="glass-card rounded-3xl p-5">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
               <Repeat className="h-4 w-4 text-emerald-500" />
@@ -389,7 +491,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
                 En Yüksek Yıllık Abonelikler
               </h2>
             </div>
-            <span className="text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+            <span className="text-xs font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
               {formatCurrency(forecast.annualSubscriptions)}/yıl
             </span>
           </div>
@@ -398,7 +500,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
             {topSubs.map((sub, idx) => (
               <div
                 key={sub.id}
-                className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-slate-800/50 px-3.5 py-2.5"
+                className="flex items-center justify-between rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] px-3.5 py-2.5"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-xs font-bold text-slate-400 w-4">{idx + 1}.</span>
@@ -406,7 +508,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
                     className="h-2.5 w-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: sub.color }}
                   />
-                  <span className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                  <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                     {sub.name}
                   </span>
                 </div>
@@ -419,40 +521,30 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
         </section>
       </div>
 
-      {/* Month-by-Month Projection Table */}
-      <section className="rounded-2xl bg-white dark:bg-slate-900/90 p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
-        <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-3">
-          Ay Ay Nakit Akışı Tablosu
-        </h2>
-        <div className="overflow-x-auto -mx-5 px-5">
-          <table className="w-full text-left text-xs tabular-nums min-w-[500px]">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                <th className="py-2 font-semibold">Ay</th>
-                <th className="py-2 font-semibold text-right">Gelir</th>
-                <th className="py-2 font-semibold text-right">Gider + Abonelik</th>
-                <th className="py-2 font-semibold text-right">Taksit</th>
-                <th className="py-2 font-semibold text-right">Aylık Net</th>
-                <th className="py-2 font-semibold text-right">Kümülatif</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-              {forecast.months.map((m) => (
-                <tr key={m.label}>
-                  <td className="py-2.5 font-semibold text-slate-800 dark:text-slate-200">
-                    {m.label}
-                  </td>
-                  <td className="py-2.5 text-right text-slate-600 dark:text-slate-300">
-                    {formatCurrency(m.income)}
-                  </td>
-                  <td className="py-2.5 text-right text-slate-600 dark:text-slate-300">
-                    {formatCurrency(m.fixedExpenses + m.subscriptions)}
-                  </td>
-                  <td className="py-2.5 text-right text-amber-600 dark:text-amber-400">
-                    {formatCurrency(m.installments)}
-                  </td>
-                  <td
-                    className={`py-2.5 text-right font-semibold ${
+      {/* Zero-Horizontal-Scroll Month-by-Month Projection List */}
+      <section className="glass-card rounded-3xl p-5">
+        <div className="flex items-center justify-between mb-3.5">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Ay Ay Nakit Akışı
+          </h2>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            Aylık Net / Kümülatif
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          {forecast.months.map((m) => (
+            <div
+              key={m.label}
+              className="rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] px-3.5 py-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                  {m.label}
+                </span>
+                <div className="text-right tabular-nums whitespace-nowrap">
+                  <span
+                    className={`text-sm font-extrabold ${
                       m.net >= 0
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : 'text-rose-600 dark:text-rose-400'
@@ -460,21 +552,30 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
                   >
                     {m.net >= 0 ? '+' : ''}
                     {formatCurrency(m.net)}
-                  </td>
-                  <td
-                    className={`py-2.5 text-right font-bold ${
-                      m.cumulative >= 0
-                        ? 'text-slate-900 dark:text-white'
-                        : 'text-rose-600 dark:text-rose-400'
-                    }`}
-                  >
-                    {m.cumulative >= 0 ? '+' : ''}
-                    {formatCurrency(m.cumulative)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </span>
+                  <span className="ml-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    ({m.cumulative >= 0 ? '+' : ''}
+                    {formatCurrency(m.cumulative)})
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                <span>Gelir: {formatCurrency(m.income)}</span>
+                <span>Gider+Abn: {formatCurrency(m.fixedExpenses + m.subscriptions)}</span>
+                {m.installments > 0 && (
+                  <span className="text-amber-600 dark:text-amber-400 font-medium">
+                    Kredi/Taksit: {formatCurrency(m.installments)}
+                  </span>
+                )}
+                {m.finishingInstallments.length > 0 && (
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                    🎉 Taksit bitiyor
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       </section>
     </div>
