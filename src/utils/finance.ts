@@ -71,22 +71,69 @@ export function totalSubscriptionsYearlyTRY(subs: Subscription[], rates: Exchang
     .reduce((sum, s) => sum + subscriptionYearlyTRY(s, rates), 0);
 }
 
+export const TR_LOAN_TAX_MULTIPLIER = 1.3; // KKDF (%15) + BSMV (%15)
+
+export function effectiveMonthlyRate(inst: Pick<Installment, 'interestRate' | 'includeTax' | 'loanType'>): number {
+  const rate = inst.interestRate ?? 0;
+  if (rate <= 0) return 0;
+  const applyTax = inst.includeTax ?? (inst.loanType === 'loan' || inst.loanType === 'kmh');
+  return (rate / 100) * (applyTax ? TR_LOAN_TAX_MULTIPLIER : 1);
+}
+
 export function installmentMonthlyPayment(inst: Installment): number {
+  if (inst.loanType === 'kmh') {
+    // Revolving overdraft: monthly outflow is the monthly interest + tax burden
+    const r = effectiveMonthlyRate(inst);
+    return inst.totalAmount * r;
+  }
   if (inst.totalMonths <= 0) return 0;
-  return inst.totalAmount / inst.totalMonths;
+  const r = effectiveMonthlyRate(inst);
+  if (r <= 0) {
+    return inst.totalAmount / inst.totalMonths;
+  }
+  const factor = Math.pow(1 + r, inst.totalMonths);
+  return (inst.totalAmount * r * factor) / (factor - 1);
+}
+
+export function installmentTotalRepayment(inst: Installment): number {
+  if (inst.loanType === 'kmh') return inst.totalAmount;
+  return installmentMonthlyPayment(inst) * inst.totalMonths;
 }
 
 export function installmentRemainingMonths(inst: Installment): number {
+  if (inst.loanType === 'kmh') return 999; // Revolving until paid off
   return Math.max(0, inst.totalMonths - inst.paidMonths);
 }
 
+/**
+ * Remaining total installment payments (principal + remaining interest/tax).
+ * For KMH, returns the current used KMH debt balance.
+ */
 export function installmentRemainingDebt(inst: Installment): number {
+  if (inst.loanType === 'kmh') return inst.totalAmount;
   return installmentMonthlyPayment(inst) * installmentRemainingMonths(inst);
+}
+
+/**
+ * Remaining principal balance (Risk Merkezi / early payoff principal) after paidMonths.
+ */
+export function installmentRemainingPrincipal(inst: Installment): number {
+  if (inst.loanType === 'kmh') return inst.totalAmount;
+  if (inst.totalMonths <= 0) return 0;
+  const rem = installmentRemainingMonths(inst);
+  if (rem <= 0) return 0;
+  const r = effectiveMonthlyRate(inst);
+  if (r <= 0) {
+    return (inst.totalAmount / inst.totalMonths) * rem;
+  }
+  const powN = Math.pow(1 + r, inst.totalMonths);
+  const powK = Math.pow(1 + r, inst.paidMonths);
+  return (inst.totalAmount * (powN - powK)) / (powN - 1);
 }
 
 export function totalInstallmentsMonthlyTRY(installments: Installment[]): number {
   return installments
-    .filter((i) => i.active && installmentRemainingMonths(i) > 0)
+    .filter((i) => i.active && (i.loanType === 'kmh' || installmentRemainingMonths(i) > 0))
     .reduce((sum, i) => sum + installmentMonthlyPayment(i), 0);
 }
 
@@ -94,6 +141,12 @@ export function totalInstallmentsRemainingDebt(installments: Installment[]): num
   return installments
     .filter((i) => i.active)
     .reduce((sum, i) => sum + installmentRemainingDebt(i), 0);
+}
+
+export function totalInstallmentsRemainingPrincipal(installments: Installment[]): number {
+  return installments
+    .filter((i) => i.active)
+    .reduce((sum, i) => sum + installmentRemainingPrincipal(i), 0);
 }
 
 export function getMonthKey(dateStr: string): string {
@@ -167,6 +220,7 @@ export function formatCurrency(amount: number, currency: Currency = 'TRY'): stri
 }
 
 export function installmentFinishMonthLabel(inst: Installment): string {
+  if (inst.loanType === 'kmh') return 'Sürekli (KMH)';
   const rem = installmentRemainingMonths(inst);
   if (rem <= 0) return 'Tamamlandı';
   const now = new Date();

@@ -32,12 +32,19 @@ export interface Subscription {
   color: string;
 }
 
+export type LoanType = 'loan' | 'kmh' | 'installment';
+
 export interface Installment {
   id: string;
   title: string;
-  totalAmount: number; // Total in TRY
-  totalMonths: number;
-  paidMonths: number;
+  loanType?: LoanType; // 'loan' (faizli kredi/yapılandırma), 'kmh' (revolving overdraft), 'installment' (0% taksit)
+  bankName?: string;
+  totalAmount: number; // Principal (anapara) for 'loan', used balance for 'kmh', total for 'installment'
+  totalMonths: number; // Ignored for 'kmh'
+  paidMonths: number; // Ignored for 'kmh'
+  interestRate?: number; // Monthly interest rate %, e.g. 2.69 or 3.0
+  includeTax?: boolean; // Turkish KKDF (%15) + BSMV (%15) = 1.30x on interest (default true for loan/kmh)
+  kmhLimit?: number; // Optional overdraft limit for 'kmh'
   startDate: string; // YYYY-MM-DD
   paymentDay?: number; // 1..31
   category: string;
