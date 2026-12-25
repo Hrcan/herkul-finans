@@ -36,6 +36,7 @@ export interface Installment {
   totalMonths: number;
   paidMonths: number;
   startDate: string; // YYYY-MM-DD
+  paymentDay?: number; // 1..31
   category: string;
   active: boolean;
 }
@@ -50,6 +51,7 @@ export interface AppSettings {
   deviceName: string;
   theme: ThemeMode;
   rates: ExchangeRates;
+  privacyMode?: boolean;
 }
 
 export interface FinanceState {

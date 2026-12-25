@@ -269,6 +269,46 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
         onClose={() => setSheetOpen(false)}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Quick Popular Presets */}
+          {!editingId && (
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                Hızlı Şablonlar
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { name: 'Claude', category: 'Yapay Zeka', color: '#F59E0B', currency: 'USD' as Currency },
+                  { name: 'ChatGPT', category: 'Yapay Zeka', color: '#10B981', currency: 'USD' as Currency },
+                  { name: 'Gemini', category: 'Yapay Zeka', color: '#3B82F6', currency: 'TRY' as Currency },
+                  { name: 'YouTube', category: 'Dijital / Yayın', color: '#EF4444', currency: 'TRY' as Currency },
+                  { name: 'Spotify', category: 'Müzik', color: '#10B981', currency: 'TRY' as Currency },
+                  { name: 'Netflix', category: 'Dijital / Yayın', color: '#EC4899', currency: 'TRY' as Currency },
+                  { name: 'Canva', category: 'Bulut / Yazılım', color: '#8B5CF6', currency: 'TRY' as Currency },
+                  { name: 'iCloud+', category: 'Bulut / Yazılım', color: '#06B6D4', currency: 'TRY' as Currency },
+                  { name: 'Google One', category: 'Bulut / Yazılım', color: '#6366F1', currency: 'TRY' as Currency },
+                ].map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => {
+                      setName(preset.name);
+                      setCategory(preset.category);
+                      setColor(preset.color);
+                      setCurrency(preset.currency);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-white/[0.06] hover:bg-emerald-500/15 border border-slate-200/70 dark:border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: preset.color }}
+                    />
+                    {preset.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -297,7 +337,6 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
                   required
                   placeholder="0"
                   value={amount}
-                  onFocus={(e) => e.target.select()}
                   onChange={(e) => setAmount(e.target.value)}
                   className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
@@ -343,8 +382,8 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
                   inputMode="numeric"
                   min="1"
                   max="31"
+                  placeholder="15"
                   value={billingDay}
-                  onFocus={(e) => e.target.select()}
                   onChange={(e) => setBillingDay(e.target.value.replace(/^0+/, ''))}
                   className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />

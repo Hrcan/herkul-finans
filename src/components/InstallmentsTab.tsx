@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { CheckCircle2, CreditCard, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Calendar, CheckCircle2, CreditCard, Pencil, Plus, Trash2, Zap } from 'lucide-react';
 import { CATEGORY_EMOJI, Installment, LOAN_CATEGORIES } from '../types/finance';
 import {
   formatCurrency,
+  installmentFinishMonthLabel,
   installmentMonthlyPayment,
   installmentRemainingDebt,
   installmentRemainingMonths,
@@ -32,6 +33,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   const [totalAmount, setTotalAmount] = useState('');
   const [totalMonths, setTotalMonths] = useState('12');
   const [paidMonths, setPaidMonths] = useState('0');
+  const [paymentDay, setPaymentDay] = useState('15');
   const [category, setCategory] = useState(LOAN_CATEGORIES[0]);
 
   const monthlyTotal = totalInstallmentsMonthlyTRY(installments);
@@ -43,6 +45,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     setTotalAmount('');
     setTotalMonths('12');
     setPaidMonths('0');
+    setPaymentDay('15');
     setCategory(LOAN_CATEGORIES[0]);
     setSheetOpen(true);
   };
@@ -53,6 +56,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     setTotalAmount(String(inst.totalAmount));
     setTotalMonths(String(inst.totalMonths));
     setPaidMonths(String(inst.paidMonths));
+    setPaymentDay(String(inst.paymentDay ?? 15));
     setCategory(inst.category);
     setSheetOpen(true);
   };
@@ -62,6 +66,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     const amt = parseFloat(totalAmount.replace(',', '.'));
     const months = Math.max(1, parseInt(totalMonths, 10) || 1);
     const paid = Math.min(months, Math.max(0, parseInt(paidMonths, 10) || 0));
+    const pDay = Math.min(31, Math.max(1, parseInt(paymentDay, 10) || 15));
     if (!title.trim() || Number.isNaN(amt) || amt <= 0) return;
 
     const payload = {
@@ -69,6 +74,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
       totalAmount: amt,
       totalMonths: months,
       paidMonths: paid,
+      paymentDay: pDay,
       startDate: new Date().toISOString().slice(0, 10),
       category,
       active: true,
@@ -95,7 +101,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
             Kredi & Taksit
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Banka kredileri, kart yapılandırma ve alışveriş taksitlerin
+            Banka kredileri, kart yapılandırma, bitiş ayı ve erken kapatma etkisi
           </p>
         </div>
         <button
@@ -143,6 +149,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
             const monthly = installmentMonthlyPayment(inst);
             const remMonths = installmentRemainingMonths(inst);
             const remDebt = installmentRemainingDebt(inst);
+            const finishLabel = installmentFinishMonthLabel(inst);
             const pct = Math.min(100, Math.round((inst.paidMonths / inst.totalMonths) * 100));
             const done = remMonths === 0;
 
@@ -216,6 +223,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                   </div>
                 </div>
 
+                {/* Progress Bar */}
                 <div className="mt-3.5">
                   <div className="h-2 w-full rounded-full bg-slate-200/70 dark:bg-white/[0.06] overflow-hidden">
                     <div
@@ -230,6 +238,21 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {/* Exact Finish Month + Early Payoff Impact */}
+                {!done && (
+                  <div className="mt-3 pt-2.5 border-t border-slate-200/60 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                      <Calendar className="h-3 w-3 text-amber-500" />
+                      Bitiş: <strong className="text-slate-900 dark:text-white">{finishLabel}</strong>
+                      {inst.paymentDay ? ` • Her ayın ${inst.paymentDay}. günü` : ''}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                      <Zap className="h-3 w-3" />
+                      Kapatırsan +{formatCurrency(monthly)}/ay rahatlar
+                    </span>
+                  </div>
+                )}
               </div>
             );
           })
@@ -240,7 +263,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
       <BottomSheet
         open={sheetOpen}
         title={editingId ? 'Kredi / Taksiti Düzenle' : 'Yeni Kredi veya Taksit'}
-        subtitle="Bitiş ayı gelecek projeksiyonuna otomatik yansır"
+        subtitle="Bitiş ayı ve ödeme günü takvime otomatik eklenir"
         onClose={() => setSheetOpen(false)}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -271,43 +294,63 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                 required
                 placeholder="0"
                 value={totalAmount}
-                onFocus={(e) => e.target.select()}
                 onChange={(e) => setTotalAmount(e.target.value)}
                 className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Toplam Taksit (Ay)
+                  Toplam Ay
                 </label>
                 <input
                   type="number"
                   inputMode="numeric"
                   min="1"
                   max="120"
+                  placeholder="12"
                   value={totalMonths}
-                  onFocus={(e) => e.target.select()}
                   onChange={(e) => setTotalMonths(e.target.value.replace(/^0+/, ''))}
-                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Ödenen Taksit
+                  Ödenen
                 </label>
                 <input
                   type="number"
                   inputMode="numeric"
                   min="0"
+                  placeholder="0"
                   value={paidMonths}
-                  onFocus={(e) => e.target.select()}
+                  onFocus={() => {
+                    if (paidMonths === '0') setPaidMonths('');
+                  }}
+                  onBlur={() => {
+                    if (paidMonths === '') setPaidMonths('0');
+                  }}
                   onChange={(e) => {
                     const cleaned = e.target.value.replace(/^0+(?=\d)/, '');
                     setPaidMonths(cleaned);
                   }}
-                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Ödeme Günü
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  max="31"
+                  placeholder="15"
+                  value={paymentDay}
+                  onChange={(e) => setPaymentDay(e.target.value.replace(/^0+/, ''))}
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
             </div>

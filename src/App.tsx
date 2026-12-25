@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   CreditCard,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   LineChart,
   Moon,
@@ -10,7 +12,8 @@ import {
   Sun,
 } from 'lucide-react';
 import { FinanceState, Installment, Subscription, Transaction } from './types/finance';
-import { createEmptyState, loadState, saveState } from './utils/storage';
+import { loadState, saveState, stripSampleData } from './utils/storage';
+import { setPrivacyMasking } from './utils/finance';
 import { HerkulLogo } from './components/HerkulLogo';
 import { DashboardTab } from './components/DashboardTab';
 import { TransactionsTab } from './components/TransactionsTab';
@@ -37,6 +40,9 @@ export default function App() {
   const [state, setState] = useState<FinanceState>(() => loadState());
   const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const privacyMode = Boolean(state.settings.privacyMode);
+  setPrivacyMasking(privacyMode);
 
   useEffect(() => {
     saveState(state);
@@ -95,11 +101,19 @@ export default function App() {
     }));
   };
 
+  const togglePrivacyMode = () => {
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        privacyMode: !prev.settings.privacyMode,
+      },
+    }));
+  };
+
+  // Safe sample clear: removes ONLY starter sample records, keeping all user-added entries
   const clearSampleData = () => {
-    const empty = createEmptyState(state.settings.deviceName);
-    empty.settings.theme = state.settings.theme;
-    empty.settings.rates = state.settings.rates;
-    setState(empty);
+    setState((prev) => stripSampleData(prev));
   };
 
   const addTransaction = (tx: Omit<Transaction, 'id'>) => {
@@ -209,7 +223,7 @@ export default function App() {
               Herkül Finans
             </p>
             <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              v1.3.0 • {state.settings.deviceName}
+              v1.4.0 • {state.settings.deviceName}
             </p>
           </div>
         </div>
@@ -235,7 +249,20 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200/70 dark:border-white/[0.06]">
+        <div className="p-4 border-t border-slate-200/70 dark:border-white/[0.06] space-y-2">
+          <button
+            type="button"
+            onClick={togglePrivacyMode}
+            className={`w-full flex items-center justify-center gap-2 rounded-2xl px-3.5 py-2.5 text-xs font-bold transition-colors ${
+              privacyMode
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                : 'bg-slate-100 dark:bg-white/[0.05] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.09]'
+            }`}
+          >
+            {privacyMode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            {privacyMode ? 'Tutarları Göster' : 'Gizlilik Modu'}
+          </button>
+
           <button
             type="button"
             onClick={toggleQuickTheme}
@@ -264,7 +291,7 @@ export default function App() {
                     Herkül Finans
                   </span>
                   <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v1.3.0
+                    v1.4.0
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -273,18 +300,33 @@ export default function App() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={toggleQuickTheme}
-              aria-label="Temayı değiştir"
-              className="rounded-2xl p-2.5 bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.07] text-slate-700 dark:text-slate-200 shadow-sm"
-            >
-              {isDarkActive ? (
-                <Sun className="h-4 w-4 text-amber-400" />
-              ) : (
-                <Moon className="h-4 w-4 text-indigo-500" />
-              )}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={togglePrivacyMode}
+                aria-label={privacyMode ? 'Tutarları göster' : 'Tutarları gizle'}
+                className={`rounded-2xl p-2.5 border shadow-sm transition-colors ${
+                  privacyMode
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-white dark:bg-white/[0.06] border-slate-200/80 dark:border-white/[0.07] text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {privacyMode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleQuickTheme}
+                aria-label="Temayı değiştir"
+                className="rounded-2xl p-2.5 bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.07] text-slate-700 dark:text-slate-200 shadow-sm"
+              >
+                {isDarkActive ? (
+                  <Sun className="h-4 w-4 text-amber-400" />
+                ) : (
+                  <Moon className="h-4 w-4 text-indigo-500" />
+                )}
+              </button>
+            </div>
           </div>
         </header>
 

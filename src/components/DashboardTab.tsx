@@ -23,6 +23,8 @@ import {
   subscriptionMonthlyTRY,
   subscriptionYearlyTRY,
 } from '../utils/finance';
+import { hasSampleRecords } from '../utils/storage';
+import { PaymentCalendar } from './PaymentCalendar';
 
 interface DashboardTabProps {
   state: FinanceState;
@@ -40,10 +42,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const forecast12 = generateForecast(state, 12);
   const isPositive = summary.netBalance >= 0;
 
-  const hasSampleData =
-    state.transactions.some((t) => t.id === 'tx-1') ||
-    state.subscriptions.some((s) => s.id === 'sub-1') ||
-    state.installments.some((i) => i.id === 'inst-1');
+  const hasSampleData = hasSampleRecords(state);
 
   const savingsRate =
     summary.income > 0 ? Math.round((summary.netBalance / summary.income) * 100) : 0;
@@ -83,7 +82,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
             <p className="text-xs text-slate-700 dark:text-slate-200">
-              Örnek verilerle geziniyorsun. Kendi bütçene sıfırdan başlamak için temizleyebilirsin.
+              Örnek kayıtlar hâlâ listede. Kendi eklediğin verileri koruyarak sadece örnekleri temizleyebilirsin.
             </p>
           </div>
           <button
@@ -352,6 +351,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Monthly Payment Calendar */}
+      <PaymentCalendar state={state} />
 
       {/* Upcoming Subscriptions & Recent Transactions */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

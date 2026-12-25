@@ -128,7 +128,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         <div className="glass-card rounded-3xl p-4">
           <p className="text-xs text-slate-500 dark:text-slate-400">Toplam Gider</p>
           <p className="mt-1 text-lg sm:text-xl font-extrabold tabular-nums text-rose-600 dark:text-rose-400">
-            -{formatCurrency(totalExpense)}
+            {totalExpense > 0 ? '-' : ''}
+            {formatCurrency(totalExpense)}
           </p>
         </div>
       </div>
@@ -303,7 +304,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                   required
                   placeholder="0"
                   value={amount}
-                  onFocus={(e) => e.target.select()}
                   onChange={(e) => setAmount(e.target.value)}
                   className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />

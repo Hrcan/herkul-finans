@@ -124,14 +124,32 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
   };
 }
 
+let privacyMaskEnabled = false;
+
+export function setPrivacyMasking(enabled: boolean): void {
+  privacyMaskEnabled = enabled;
+}
+
 export function formatCurrency(amount: number, currency: Currency = 'TRY'): string {
   const symbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₺';
+  if (privacyMaskEnabled) {
+    return currency === 'TRY' ? `•••• ${symbol}` : `${symbol}••••`;
+  }
   const formatted = new Intl.NumberFormat('tr-TR', {
     minimumFractionDigits: 0,
     maximumFractionDigits: currency === 'TRY' ? 0 : 2,
   }).format(Math.abs(amount));
   const sign = amount < 0 ? '-' : '';
   return currency === 'TRY' ? `${sign}${formatted} ${symbol}` : `${sign}${symbol}${formatted}`;
+}
+
+export function installmentFinishMonthLabel(inst: Installment): string {
+  const rem = installmentRemainingMonths(inst);
+  if (rem <= 0) return 'Tamamlandı';
+  const now = new Date();
+  const finish = new Date(now.getFullYear(), now.getMonth() + rem - 1, 1);
+  const months = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+  return `${months[finish.getMonth()]} ${finish.getFullYear()}`;
 }
 
 export function cycleLabel(cycle: Subscription['cycle']): string {

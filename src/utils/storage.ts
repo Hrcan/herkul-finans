@@ -185,6 +185,7 @@ export function loadState(): FinanceState {
       settings: {
         deviceName: parsed.settings?.deviceName || fallback.settings.deviceName,
         theme: parsed.settings?.theme || 'dark',
+        privacyMode: Boolean(parsed.settings?.privacyMode),
         rates: {
           USD: parsed.settings?.rates?.USD ?? 36.5,
           EUR: parsed.settings?.rates?.EUR ?? 39.2,
@@ -195,6 +196,27 @@ export function loadState(): FinanceState {
   } catch {
     return createStarterState();
   }
+}
+
+const SAMPLE_TX_IDS = new Set(['tx-1', 'tx-2', 'tx-3', 'tx-4', 'tx-5']);
+const SAMPLE_SUB_IDS = new Set(['sub-1', 'sub-2', 'sub-3', 'sub-4', 'sub-5']);
+const SAMPLE_INST_IDS = new Set(['inst-1', 'inst-2']);
+
+export function hasSampleRecords(state: FinanceState): boolean {
+  return (
+    state.transactions.some((t) => SAMPLE_TX_IDS.has(t.id)) ||
+    state.subscriptions.some((s) => SAMPLE_SUB_IDS.has(s.id)) ||
+    state.installments.some((i) => SAMPLE_INST_IDS.has(i.id))
+  );
+}
+
+export function stripSampleData(state: FinanceState): FinanceState {
+  return {
+    ...state,
+    transactions: state.transactions.filter((t) => !SAMPLE_TX_IDS.has(t.id)),
+    subscriptions: state.subscriptions.filter((s) => !SAMPLE_SUB_IDS.has(s.id)),
+    installments: state.installments.filter((i) => !SAMPLE_INST_IDS.has(i.id)),
+  };
 }
 
 export function saveState(state: FinanceState): void {
