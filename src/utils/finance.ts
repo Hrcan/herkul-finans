@@ -147,3 +147,172 @@ export function daysUntilBillingDay(billingDay: number): number {
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   return daysInMonth - today + billingDay;
 }
+
+export interface ForecastMonth {
+  index: number;
+  label: string;
+  income: number;
+  fixedExpenses: number;
+  subscriptions: number;
+  installments: number;
+  totalOutflow: number;
+  net: number;
+  cumulative: number;
+  finishingInstallments: string[];
+}
+
+export interface ForecastResult {
+  months: ForecastMonth[];
+  avgMonthlyNet: number;
+  totalPeriodNet: number;
+  totalAnnualSpending: number;
+  totalAnnualIncome: number;
+  annualSubscriptions: number;
+}
+
+const MONTH_NAMES_TR = [
+  'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
+  'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
+];
+
+export function generateForecast(
+  state: FinanceState,
+  horizonMonths = 12,
+  extraMonthlyIncome = 0,
+  extraMonthlyExpense = 0
+): ForecastResult {
+  const recurringIncome = state.transactions
+    .filter((t) => t.type === 'income' && t.recurring)
+    .reduce((s, t) => s + t.amount, 0);
+
+  // Fallback to all income if user hasn't marked any as recurring
+  const baseIncome =
+    recurringIncome > 0
+      ? recurringIncome
+      : state.transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+
+  const recurringExpense = state.transactions
+    .filter((t) => t.type === 'expense' && t.recurring)
+    .reduce((s, t) => s + t.amount, 0);
+
+  const baseExpense =
+    recurringExpense > 0
+      ? recurringExpense
+      : state.transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+
+  const monthlySubs = totalSubscriptionsMonthlyTRY(state.subscriptions, state.settings.rates);
+  const annualSubscriptions = totalSubscriptionsYearlyTRY(state.subscriptions, state.settings.rates);
+
+  const now = new Date();
+  const months: ForecastMonth[] = [];
+  let cumulative = 0;
+
+  for (let i = 0; i < horizonMonths; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+    const label = `${MONTH_NAMES_TR[d.getMonth()]} ${String(d.getFullYear()).slice(-2)}`;
+
+    let instPayment = 0;
+    const finishingInstallments: string[] = [];
+
+    for (const inst of state.installments) {
+      if (!inst.active) continue;
+      const rem = installmentRemainingMonths(inst);
+      if (i < rem) {
+        instPayment += installmentMonthlyPayment(inst);
+        if (i === rem - 1) {
+          finishingInstallments.push(inst.title);
+        }
+      }
+    }
+
+    const income = baseIncome + extraMonthlyIncome;
+    const fixedExpenses = baseExpense + extraMonthlyExpense;
+    const totalOutflow = fixedExpenses + monthlySubs + instPayment;
+    const net = income - totalOutflow;
+    cumulative += net;
+
+    months.push({
+      index: i + 1,
+      label,
+      income,
+      fixedExpenses,
+      subscriptions: monthlySubs,
+      installments: instPayment,
+      totalOutflow,
+      net,
+      cumulative,
+      finishingInstallments,
+    });
+  }
+
+  const totalPeriodNet = months.reduce((s, m) => s + m.net, 0);
+  const avgMonthlyNet = months.length > 0 ? totalPeriodNet / months.length : 0;
+  const totalAnnualSpending = months.reduce((s, m) => s + m.totalOutflow, 0);
+  const totalAnnualIncome = months.reduce((s, m) => s + m.income, 0);
+
+  return {
+    months,
+    avgMonthlyNet,
+    totalPeriodNet,
+    totalAnnualSpending,
+    totalAnnualIncome,
+    annualSubscriptions,
+  };
+}
+
+export interface CategorySlice {
+  category: string;
+  annualAmount: number;
+  percent: number;
+  color: string;
+}
+
+const SLICE_COLORS = [
+  '#10B981',
+  '#3B82F6',
+  '#8B5CF6',
+  '#F59E0B',
+  '#EF4444',
+  '#06B6D4',
+  '#EC4899',
+  '#6366F1',
+];
+
+export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[] {
+  const map = new Map<string, number>();
+
+  for (const tx of state.transactions) {
+    if (tx.type !== 'expense') continue;
+    const annual = tx.recurring ? tx.amount * 12 : tx.amount;
+    map.set(tx.category, (map.get(tx.category) ?? 0) + annual);
+  }
+
+  const annualSubs = totalSubscriptionsYearlyTRY(state.subscriptions, state.settings.rates);
+  if (annualSubs > 0) {
+    map.set('Abonelikler', (map.get('Abonelikler') ?? 0) + annualSubs);
+  }
+
+  // Installment payments over the next 12 months
+  let inst12 = 0;
+  for (const inst of state.installments) {
+    if (!inst.active) continue;
+    const monthsInYear = Math.min(12, installmentRemainingMonths(inst));
+    inst12 += installmentMonthlyPayment(inst) * monthsInYear;
+  }
+  if (inst12 > 0) {
+    map.set('Taksitler', (map.get('Taksitler') ?? 0) + inst12);
+  }
+
+  const total = Array.from(map.values()).reduce((s, v) => s + v, 0);
+  if (total <= 0) return [];
+
+  return Array.from(map.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([category, annualAmount], idx) => ({
+      category,
+      annualAmount,
+      percent: Math.round((annualAmount / total) * 100),
+      color: SLICE_COLORS[idx % SLICE_COLORS.length],
+    }));
+}
+

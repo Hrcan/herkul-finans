@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CreditCard, LayoutDashboard, Receipt, Repeat } from 'lucide-react';
+import { CreditCard, LayoutDashboard, LineChart, Receipt, Repeat } from 'lucide-react';
 import { FinanceState, Installment, Subscription, Transaction } from './types/finance';
 import { loadState, saveState } from './utils/storage';
 import { HerkulLogo } from './components/HerkulLogo';
@@ -7,8 +7,9 @@ import { DashboardTab } from './components/DashboardTab';
 import { TransactionsTab } from './components/TransactionsTab';
 import { SubscriptionsTab } from './components/SubscriptionsTab';
 import { InstallmentsTab } from './components/InstallmentsTab';
+import { ForecastTab } from './components/ForecastTab';
 
-type TabKey = 'dashboard' | 'transactions' | 'subscriptions' | 'installments';
+type TabKey = 'dashboard' | 'forecast' | 'transactions' | 'subscriptions' | 'installments';
 
 export default function App() {
   const [state, setState] = useState<FinanceState>(() => loadState());
@@ -84,14 +85,14 @@ export default function App() {
 
   const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: 'dashboard', label: 'Özet', icon: <LayoutDashboard className="h-5 w-5" /> },
+    { key: 'forecast', label: 'Öngörü', icon: <LineChart className="h-5 w-5" /> },
     { key: 'transactions', label: 'İşlemler', icon: <Receipt className="h-5 w-5" /> },
     { key: 'subscriptions', label: 'Abonelik', icon: <Repeat className="h-5 w-5" /> },
-    { key: 'installments', label: 'Taksitler', icon: <CreditCard className="h-5 w-5" /> },
+    { key: 'installments', label: 'Taksit', icon: <CreditCard className="h-5 w-5" /> },
   ];
 
   return (
     <div className="min-h-dvh bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col">
-      {/* Top Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-[#0B1120]/85 backdrop-blur-md safe-top">
         <div className="mx-auto max-w-5xl px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -101,7 +102,7 @@ export default function App() {
                 Herkül Finans
               </span>
               <span className="ml-2 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                v1.0.0
+                v1.1.0
               </span>
             </div>
           </div>
@@ -111,11 +112,11 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 pb-24">
         {activeTab === 'dashboard' && (
           <DashboardTab state={state} onNavigate={(t) => setActiveTab(t)} />
         )}
+        {activeTab === 'forecast' && <ForecastTab state={state} />}
         {activeTab === 'transactions' && (
           <TransactionsTab
             transactions={state.transactions}
@@ -142,9 +143,8 @@ export default function App() {
         )}
       </main>
 
-      {/* Bottom Navigation */}
       <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md safe-bottom">
-        <div className="mx-auto max-w-5xl grid grid-cols-4 px-2 pt-2">
+        <div className="mx-auto max-w-5xl grid grid-cols-5 px-1 pt-2">
           {navItems.map((item) => {
             const active = activeTab === item.key;
             return (
