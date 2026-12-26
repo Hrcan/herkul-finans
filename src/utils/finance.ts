@@ -166,13 +166,32 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
   let recurringExpenses = 0;
   let oneTimeExpenses = 0;
 
+  const hasActiveInstallments = state.installments.some((i) => i.active);
+
   for (const t of state.transactions) {
     const freq = getTransactionFrequency(t);
+    const txMonth = getMonthKey(t.date);
     if (freq === 'once') {
-      if (getMonthKey(t.date) !== monthKey) continue;
-      if (t.type === 'income') oneTimeIncome += t.amount;
-      else oneTimeExpenses += t.amount;
+      if (txMonth !== monthKey) continue;
+      if (t.type === 'income') {
+        oneTimeIncome += t.amount;
+      } else {
+        // Avoid double-counting current month's already-paid loan/KMH bank rows on top of installmentsMonthly
+        const titleUp = t.title.toUpperCase();
+        const isLoanOrKmhPayment =
+          hasActiveInstallments &&
+          t.category === 'Kredi / Banka' &&
+          (titleUp.includes('TAKSİT') ||
+            titleUp.includes('TAKSIT') ||
+            titleUp.includes('KREDİ ÖDEMESİ') ||
+            titleUp.includes('KMH') ||
+            titleUp.includes('EK HESAP'));
+        if (!isLoanOrKmhPayment) {
+          oneTimeExpenses += t.amount;
+        }
+      }
     } else {
+      if (txMonth > monthKey) continue;
       const monthlyEq = transactionMonthlyEquivalent(t);
       if (t.type === 'income') recurringIncome += monthlyEq;
       else recurringExpenses += monthlyEq;
@@ -332,15 +351,16 @@ const MONTH_NAMES_TR = [
 
 export function occursInMonth(tx: Transaction, targetYear: number, targetMonthZeroIdx: number): boolean {
   const freq = getTransactionFrequency(tx);
-  if (freq === 'monthly') return true;
   const txYear = parseInt(tx.date.slice(0, 4), 10) || targetYear;
   const txMonth = (parseInt(tx.date.slice(5, 7), 10) || 1) - 1;
   if (freq === 'once') {
     return txYear === targetYear && txMonth === targetMonthZeroIdx;
   }
   const diffMonths = (targetYear - txYear) * 12 + (targetMonthZeroIdx - txMonth);
+  if (diffMonths < 0) return false;
+  if (freq === 'monthly') return true;
   const step = freq === 'quarterly' ? 3 : freq === 'semiannual' ? 6 : 12;
-  return ((diffMonths % step) + step) % step === 0;
+  return diffMonths % step === 0;
 }
 
 export function generateForecast(
@@ -353,11 +373,12 @@ export function generateForecast(
   const annualSubscriptions = totalSubscriptionsYearlyTRY(state.subscriptions, state.settings.rates);
 
   const now = new Date();
+  const startOffset = now.getDate() >= 20 ? 1 : 0;
   const months: ForecastMonth[] = [];
   let cumulative = 0;
 
   for (let i = 0; i < horizonMonths; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+    const d = new Date(now.getFullYear(), now.getMonth() + startOffset + i, 1);
     const y = d.getFullYear();
     const m = d.getMonth();
     const label = `${MONTH_NAMES_TR[m]} ${String(y).slice(-2)}`;
@@ -445,10 +466,30 @@ export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[]
   const cutoffDate = new Date(now.getFullYear(), now.getMonth() - 11, 1);
   const cutoffKey = `${cutoffDate.getFullYear()}-${String(cutoffDate.getMonth() + 1).padStart(2, '0')}`;
 
+  let inst12 = 0;
+  for (const inst of state.installments) {
+    if (!inst.active) continue;
+    const monthsInYear = Math.min(12, installmentRemainingMonths(inst));
+    inst12 += installmentMonthlyPayment(inst) * monthsInYear;
+  }
+
   for (const tx of state.transactions) {
     if (tx.type !== 'expense') continue;
     const freq = getTransactionFrequency(tx);
     if (freq === 'once' && getMonthKey(tx.date) < cutoffKey) continue;
+    if (inst12 > 0 && freq === 'once' && tx.category === 'Kredi / Banka') {
+      const tu = tx.title.toUpperCase();
+      if (
+        tu.includes('TAKSİT') ||
+        tu.includes('TAKSIT') ||
+        tu.includes('KREDİ ÖDEMESİ') ||
+        tu.includes('KMH') ||
+        tu.includes('EK HESAP') ||
+        tu.includes('FAİZ')
+      ) {
+        continue;
+      }
+    }
     const annual = transactionAnnualEquivalent(tx);
     map.set(tx.category, (map.get(tx.category) ?? 0) + annual);
   }
@@ -458,12 +499,6 @@ export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[]
     map.set('Abonelikler', (map.get('Abonelikler') ?? 0) + annualSubs);
   }
 
-  let inst12 = 0;
-  for (const inst of state.installments) {
-    if (!inst.active) continue;
-    const monthsInYear = Math.min(12, installmentRemainingMonths(inst));
-    inst12 += installmentMonthlyPayment(inst) * monthsInYear;
-  }
   if (inst12 > 0) {
     map.set('Taksitler', (map.get('Taksitler') ?? 0) + inst12);
   }
@@ -563,17 +598,17 @@ export function detectPlatformName(title: string): string | null {
   if (u.includes('LIVU')) return 'LivU';
   if (u.includes('TANGO')) return 'Tango Live';
   if (u.includes('GOOGLE FOUND')) return 'Google Found';
-  if (u.includes('GOOGLE NETTH')) return 'Google Netth';
+  if (u.includes('GOOGLE NETTH') || u.includes('GOOGLE NETSH')) return 'Google NetSh / Netth';
   if (u.includes('GOOGLE POLIC')) return 'Google Polic';
   if (u.includes('GOOGLE DRAMA')) return 'Google Drama';
   if (u.includes('GOOGLE STAYE')) return 'Google Staye';
   if (u.includes('GOOGLE EMREC')) return 'Google EMREC';
-  if (u.includes('GOOGLE INNOR')) return 'Google Innor';
+  if (u.includes('GOOGLE INNOR') || u.includes('GOOGLE IMMOR')) return 'Google Immor / Innor';
   if (u.includes('GOOGLE CROWN')) return 'Google Crown';
   if (u.includes('GOOGLE RENT')) return 'Google Rent';
   if (u.includes('GOOGLE TELEGRAM') || u.includes('TELEGRAM')) return 'Telegram';
   if (u.includes('GOOGLE YMXG')) return 'Google YMXG';
-  if (u.includes('GOOGLE PLAY') || u.includes('GOOGLE UYGULAMA')) return 'Google Play / Uygulama';
+  if (u.includes('GOOGLE PLAY') || u.includes('GOOGLE UYGULAMA') || u.includes('GOOGLE COM C')) return 'Google Play / Uygulama';
   if (u.includes('STEAM')) return 'Steam';
   if (u.includes('TIKTOK')) return 'TikTok';
   if (u.includes('BIGO')) return 'Bigo Live';
