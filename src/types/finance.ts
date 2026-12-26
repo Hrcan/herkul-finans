@@ -18,6 +18,15 @@ export interface Transaction {
   recurring: boolean;
   frequency?: TransactionFrequency;
   note?: string;
+  groupId?: string; // Optional link to a PaymentGroup (emanet / bağlı ödeme)
+}
+
+export interface PaymentGroup {
+  id: string;
+  name: string;
+  description?: string;
+  excludeFromBudget?: boolean; // true = pass-through / emanet (excluded from personal budget math)
+  createdAt: string;
 }
 
 export interface Subscription {
@@ -107,6 +116,7 @@ export interface FinanceState {
   installments: Installment[];
   internalTransfers?: InternalTransfer[];
   creditCardExpenses?: CreditCardExpense[];
+  paymentGroups?: PaymentGroup[];
   settings: AppSettings;
 }
 

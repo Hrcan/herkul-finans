@@ -183,6 +183,14 @@ export function isLoanOrKmhDuplicateTx(t: Transaction): boolean {
   );
 }
 
+export function getExcludedGroupIds(state: FinanceState): Set<string> {
+  const set = new Set<string>();
+  for (const g of state.paymentGroups ?? []) {
+    if (g.excludeFromBudget) set.add(g.id);
+  }
+  return set;
+}
+
 export function getMonthlySummary(state: FinanceState, monthKey: string) {
   let recurringIncome = 0;
   let oneTimeIncome = 0;
@@ -190,8 +198,10 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
   let oneTimeExpenses = 0;
 
   const hasActiveInstallments = state.installments.some((i) => i.active);
+  const excludedGroupIds = getExcludedGroupIds(state);
 
   for (const t of state.transactions) {
+    if (t.groupId && excludedGroupIds.has(t.groupId)) continue;
     const freq = getTransactionFrequency(t);
     const txMonth = getMonthKey(t.date);
     if (freq === 'once') {
@@ -389,6 +399,7 @@ export function generateForecast(
   const now = new Date();
   const startOffset = now.getDate() >= 20 ? 1 : 0;
   const hasActiveInstallments = state.installments.some((i) => i.active);
+  const excludedGroupIds = getExcludedGroupIds(state);
   const months: ForecastMonth[] = [];
   let cumulative = 0;
 
@@ -403,6 +414,7 @@ export function generateForecast(
     let monthExpense = extraMonthlyExpense;
 
     for (const tx of state.transactions) {
+      if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
       if (occursInMonth(tx, y, m)) {
         if (tx.type === 'income') {
           monthIncome += tx.amount;
@@ -508,6 +520,7 @@ export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[]
   const now = new Date();
   const cutoffDate = new Date(now.getFullYear(), now.getMonth() - 11, 1);
   const cutoffKey = `${cutoffDate.getFullYear()}-${String(cutoffDate.getMonth() + 1).padStart(2, '0')}`;
+  const excludedGroupIds = getExcludedGroupIds(state);
 
   let inst12 = 0;
   for (const inst of state.installments) {
@@ -518,6 +531,7 @@ export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[]
 
   for (const tx of state.transactions) {
     if (tx.type !== 'expense') continue;
+    if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
     const freq = getTransactionFrequency(tx);
     if (freq === 'once' && getMonthKey(tx.date) < cutoffKey) continue;
     if (inst12 > 0 && freq === 'once' && tx.category === 'Kredi / Banka') {
@@ -581,6 +595,7 @@ export interface PastHistoryResult {
 export function generatePastHistory(state: FinanceState, monthsBack = 12): PastHistoryResult {
   const now = new Date();
   const months: PastMonthSummary[] = [];
+  const excludedGroupIds = getExcludedGroupIds(state);
 
   for (let offset = monthsBack - 1; offset >= 0; offset--) {
     const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
@@ -595,6 +610,7 @@ export function generatePastHistory(state: FinanceState, monthsBack = 12): PastH
     const catMap = new Map<string, number>();
 
     for (const tx of state.transactions) {
+      if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
       if (!tx.date || getMonthKey(tx.date) !== monthKey) continue;
       txCount += 1;
       if (tx.type === 'income') {

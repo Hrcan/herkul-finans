@@ -201,16 +201,19 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
   const handleExportCSV = () => {
     const date = new Date().toISOString().slice(0, 10);
     const slug = slugifyDevice(state.settings.deviceName);
+    const groupMap = new Map((state.paymentGroups ?? []).map((g) => [g.id, g.name]));
     const rows: string[][] = [
       ['Tür', 'Başlık', 'Kategori', 'Tutar (TRY)', 'Detay / Periyot', 'Tarih'],
     ];
     for (const tx of state.transactions) {
+      const grpName = tx.groupId ? groupMap.get(tx.groupId) : undefined;
+      const freqText = frequencyLabel(getTransactionFrequency(tx));
       rows.push([
         tx.type === 'income' ? 'Gelir' : 'Gider',
         tx.title,
         tx.category,
         String(tx.amount),
-        frequencyLabel(getTransactionFrequency(tx)),
+        grpName ? `${freqText} | Grup: ${grpName}` : freqText,
         tx.date,
       ]);
     }
@@ -291,6 +294,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
             : [],
           creditCardExpenses: Array.isArray(imported.creditCardExpenses)
             ? imported.creditCardExpenses
+            : [],
+          paymentGroups: Array.isArray(imported.paymentGroups)
+            ? imported.paymentGroups
             : [],
           settings: {
             ...state.settings,

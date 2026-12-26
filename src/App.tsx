@@ -12,7 +12,7 @@ import {
   Settings,
   Sun,
 } from 'lucide-react';
-import { FinanceState, Installment, Subscription, Transaction } from './types/finance';
+import { FinanceState, Installment, PaymentGroup, Subscription, Transaction } from './types/finance';
 import { loadState, saveState, stripSampleData } from './utils/storage';
 import { getUpcomingRemindersSummary, setPrivacyMasking } from './utils/finance';
 import { HerkulLogo } from './components/HerkulLogo';
@@ -31,7 +31,7 @@ type TabKey =
   | 'installments'
   | 'settings';
 
-type TxSubTab = 'main' | 'cc' | 'platforms' | 'transfers';
+type TxSubTab = 'main' | 'groups' | 'cc' | 'platforms' | 'transfers';
 type ForecastMode = 'future' | 'past';
 
 interface AndroidThemeWindow extends Window {
@@ -298,6 +298,45 @@ export default function App() {
     }));
   };
 
+  const addPaymentGroup = (group: Omit<PaymentGroup, 'id' | 'createdAt'>) => {
+    const created: PaymentGroup = {
+      ...group,
+      id: `grp-${Date.now()}`,
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    setState((prev) => ({
+      ...prev,
+      paymentGroups: [created, ...(prev.paymentGroups ?? [])],
+    }));
+  };
+
+  const updatePaymentGroup = (updated: PaymentGroup) => {
+    setState((prev) => ({
+      ...prev,
+      paymentGroups: (prev.paymentGroups ?? []).map((g) => (g.id === updated.id ? updated : g)),
+    }));
+  };
+
+  const deletePaymentGroup = (id: string) => {
+    const target = (state.paymentGroups ?? []).find((g) => g.id === id);
+    if (!target) return;
+    triggerUndoToast(`"${target.name}" grubu silindi`, state);
+    setState((prev) => ({
+      ...prev,
+      paymentGroups: (prev.paymentGroups ?? []).filter((g) => g.id !== id),
+      transactions: prev.transactions.map((t) =>
+        t.groupId === id ? { ...t, groupId: undefined } : t
+      ),
+    }));
+  };
+
+  const toggleTransactionGroup = (txId: string, groupId: string | undefined) => {
+    setState((prev) => ({
+      ...prev,
+      transactions: prev.transactions.map((t) => (t.id === txId ? { ...t, groupId } : t)),
+    }));
+  };
+
   const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: 'dashboard', label: 'Özet', icon: <LayoutDashboard className="h-[18px] w-[18px]" /> },
     { key: 'forecast', label: 'Öngörü', icon: <LineChart className="h-[18px] w-[18px]" /> },
@@ -324,7 +363,7 @@ export default function App() {
               Herkül Finans
             </p>
             <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              v2.3.0 • {state.settings.deviceName}
+              v2.4.0 • {state.settings.deviceName}
             </p>
           </div>
         </div>
@@ -392,7 +431,7 @@ export default function App() {
                     Herkül Finans
                   </span>
                   <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v2.3.0
+                    v2.4.0
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -451,12 +490,17 @@ export default function App() {
               transactions={state.transactions}
               internalTransfers={state.internalTransfers}
               creditCardExpenses={state.creditCardExpenses}
+              paymentGroups={state.paymentGroups}
               customCategories={state.settings.customCategories}
               subTab={txSubTab}
               onSubTabChange={setTxSubTab}
               onAdd={addTransaction}
               onUpdate={updateTransaction}
               onDelete={deleteTransaction}
+              onAddGroup={addPaymentGroup}
+              onUpdateGroup={updatePaymentGroup}
+              onDeleteGroup={deletePaymentGroup}
+              onToggleTxGroup={toggleTransactionGroup}
             />
           )}
           {activeTab === 'subscriptions' && (

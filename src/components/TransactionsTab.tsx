@@ -4,6 +4,7 @@ import {
   ChevronRight,
   FolderKanban,
   Info,
+  Link2,
   List,
   Pencil,
   Plus,
@@ -16,6 +17,7 @@ import {
   CreditCardExpense,
   CustomCategory,
   InternalTransfer,
+  PaymentGroup,
   Transaction,
   TransactionFrequency,
   TransactionType,
@@ -36,20 +38,26 @@ import {
   InternalTransfersView,
   PlatformsDetailView,
 } from './ExtraViews';
+import { PaymentGroupsView } from './PaymentGroupsView';
 import { MoneyInput } from './MoneyInput';
 
-type SubTabKey = 'main' | 'cc' | 'platforms' | 'transfers';
+type SubTabKey = 'main' | 'groups' | 'cc' | 'platforms' | 'transfers';
 
 interface TransactionsTabProps {
   transactions: Transaction[];
   internalTransfers?: InternalTransfer[];
   creditCardExpenses?: CreditCardExpense[];
+  paymentGroups?: PaymentGroup[];
   customCategories?: CustomCategory[];
   subTab?: SubTabKey;
   onSubTabChange?: (next: SubTabKey) => void;
   onAdd: (tx: Omit<Transaction, 'id'>) => void;
   onUpdate: (tx: Transaction) => void;
   onDelete: (id: string) => void;
+  onAddGroup?: (group: Omit<PaymentGroup, 'id' | 'createdAt'>) => void;
+  onUpdateGroup?: (group: PaymentGroup) => void;
+  onDeleteGroup?: (id: string) => void;
+  onToggleTxGroup?: (txId: string, groupId: string | undefined) => void;
 }
 
 const FREQUENCY_OPTIONS: { key: TransactionFrequency; label: string }[] = [
@@ -96,12 +104,17 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   transactions,
   internalTransfers = [],
   creditCardExpenses = [],
+  paymentGroups = [],
   customCategories = [],
   subTab: controlledSubTab,
   onSubTabChange,
   onAdd,
   onUpdate,
   onDelete,
+  onAddGroup,
+  onUpdateGroup,
+  onDeleteGroup,
+  onToggleTxGroup,
 }) => {
   const [internalSubTab, setInternalSubTab] = useState<SubTabKey>('main');
   const subTab = controlledSubTab ?? internalSubTab;
@@ -136,6 +149,12 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     [customCategories]
   );
 
+  const groupNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const g of paymentGroups) map.set(g.id, g.name);
+    return map;
+  }, [paymentGroups]);
+
   // Form state
   const [type, setType] = useState<TransactionType>('expense');
   const [title, setTitle] = useState('');
@@ -144,6 +163,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const [categoryTouched, setCategoryTouched] = useState(false);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [frequency, setFrequency] = useState<TransactionFrequency>('monthly');
+  const [groupId, setGroupId] = useState<string>('');
 
   const categories = type === 'income' ? incomeCategories : expenseCategories;
 
@@ -164,6 +184,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     setCategoryTouched(false);
     setDate(new Date().toISOString().slice(0, 10));
     setFrequency('monthly');
+    setGroupId('');
     setSheetOpen(true);
   };
 
@@ -176,6 +197,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     setCategoryTouched(true);
     setDate(tx.date);
     setFrequency(getTransactionFrequency(tx));
+    setGroupId(tx.groupId || '');
     setSheetOpen(true);
   };
 
@@ -206,6 +228,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       date,
       recurring: frequency !== 'once',
       frequency,
+      groupId: groupId || undefined,
     };
 
     if (editingId) {
@@ -359,7 +382,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             {getCategoryEmoji(tx.category, customCategories)}
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
                 {tx.title}
               </p>
@@ -368,6 +391,19 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                   <RefreshCw className="h-2.5 w-2.5" />
                   {frequencyLabel(freq)}
                 </span>
+              )}
+              {tx.groupId && groupNameMap.get(tx.groupId) && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSubTab('groups');
+                  }}
+                  className="inline-flex items-center gap-0.5 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-300 shrink-0 max-w-[140px] truncate"
+                >
+                  <Link2 className="h-2.5 w-2.5 shrink-0" />
+                  <span className="truncate">{groupNameMap.get(tx.groupId)}</span>
+                </button>
               )}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -425,7 +461,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
             Gelir & Giderler
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Kategorilere göre gruplanmış harcamaların ve düzenli hareketlerin
+            Kategorilere göre gruplanmış harcamaların, bağlı ödemelerin ve düzenli hareketlerin
           </p>
         </div>
         <button
@@ -438,21 +474,22 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         </button>
       </div>
 
-      {/* 4-View Sub-Tab Switcher */}
-      <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-200/80 dark:bg-white/[0.06] p-1">
+      {/* 5-View Sub-Tab Switcher */}
+      <div className="grid grid-cols-5 gap-1 rounded-2xl bg-slate-200/80 dark:bg-white/[0.06] p-1">
         {(
           [
-            ['main', 'İşlemler'],
-            ['cc', 'KK Detay'],
-            ['platforms', 'Platformlar'],
-            ['transfers', 'Transferler'],
+            ['main', 'İşlem'],
+            ['groups', paymentGroups.length > 0 ? `Grup (${paymentGroups.length})` : 'Gruplar'],
+            ['cc', 'KK'],
+            ['platforms', 'Platform'],
+            ['transfers', 'Transfer'],
           ] as const
         ).map(([k, lbl]) => (
           <button
             key={k}
             type="button"
             onClick={() => setSubTab(k)}
-            className={`rounded-xl py-2 px-1 text-[11px] sm:text-xs font-bold transition-all truncate ${
+            className={`rounded-xl py-2 px-1 text-[10px] sm:text-xs font-bold transition-all truncate ${
               subTab === k
                 ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
                 : 'text-slate-600 dark:text-slate-300'
@@ -463,7 +500,17 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         ))}
       </div>
 
-      {subTab === 'cc' ? (
+      {subTab === 'groups' ? (
+        <PaymentGroupsView
+          groups={paymentGroups}
+          transactions={transactions}
+          customCategories={customCategories}
+          onAddGroup={(g) => onAddGroup?.(g)}
+          onUpdateGroup={(g) => onUpdateGroup?.(g)}
+          onDeleteGroup={(id) => onDeleteGroup?.(id)}
+          onToggleTxGroup={(txId, gId) => onToggleTxGroup?.(txId, gId)}
+        />
+      ) : subTab === 'cc' ? (
         <CreditCardDetailView
           items={creditCardExpenses}
           customCategories={customCategories}
@@ -917,6 +964,28 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 ))}
               </select>
             </div>
+
+            {/* Optional Payment Group Link */}
+            {paymentGroups.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Ödeme Grubu / Emanet Bağlantısı (İsteğe bağlı)
+                </label>
+                <select
+                  value={groupId}
+                  onChange={(e) => setGroupId(e.target.value)}
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="">Bağlı grup yok (Normal bütçe işlemi)</option>
+                  {paymentGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      🔗 {g.name}
+                      {g.excludeFromBudget ? ' (Bütçe Dışı)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {/* Periodic Frequency Selector */}
             <div>
