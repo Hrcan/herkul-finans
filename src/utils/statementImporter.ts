@@ -378,22 +378,31 @@ export async function parseBankStatementFile(
     }
 
     if (row.amount > 0) {
-      // Domain rule: only Maaş and Kredi kullandırımları count as income
-      const isSalary = u.includes('MAAŞ') || u.includes('MAAS');
+      const isSalary = u.includes('MAAŞ') || u.includes('MAAS') || u.includes('İKRAMİYE') || u.includes('BORDRO');
       const isLoanDisbursal =
         u.includes('KREDİ KULLANDIRIM') ||
         u.includes('KREDI KULLANDIRIM') ||
         u.includes('İHTİYAÇ KREDİSİ') ||
         u.includes('IHTIYAC KREDISI') ||
         (u.includes('KREDİ') && u.includes('AKTARIM'));
+      const isThirdPartyTransfer =
+        u.includes('HAVALE') ||
+        u.includes('FAST') ||
+        u.includes('EFT') ||
+        u.includes('TARAFINDAN AKTARILAN') ||
+        u.includes('TARAFINDAN GÖNDERİLEN');
 
-      if (isSalary || isLoanDisbursal) {
+      if (isSalary || isLoanDisbursal || isThirdPartyTransfer) {
         existingKeys.add(key);
         newTransactions.push({
           title: row.title,
           amount: Math.abs(row.amount),
           type: 'income',
-          category: isSalary ? 'Maaş' : 'Kredi / Banka',
+          category: isSalary
+            ? 'Maaş'
+            : isLoanDisbursal
+            ? 'Diğer Gelir'
+            : 'Gelen Havale / EFT / FAST',
           date: row.date,
           recurring: false,
           frequency: 'once',

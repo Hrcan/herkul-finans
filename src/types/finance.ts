@@ -112,6 +112,7 @@ export interface FinanceState {
 
 export const INCOME_CATEGORIES = [
   'Maaş',
+  'Gelen Havale / EFT / FAST',
   'Freelance / Ek Gelir',
   'Yatırım / Faiz',
   'Kira Geliri',
@@ -175,6 +176,7 @@ export const SUBSCRIPTION_COLORS = [
 
 export const CATEGORY_EMOJI: Record<string, string> = {
   'Maaş': '💼',
+  'Gelen Havale / EFT / FAST': '💸',
   'Freelance / Ek Gelir': '💻',
   'Yatırım / Faiz': '📈',
   'Kira Geliri': '🏠',
