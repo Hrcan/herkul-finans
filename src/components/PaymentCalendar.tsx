@@ -5,6 +5,7 @@ import {
   formatCurrency,
   getTransactionFrequency,
   installmentMonthlyPayment,
+  installmentPaymentForStep,
   installmentRemainingMonths,
   occursInMonth,
   subscriptionMonthlyTRY,
@@ -16,6 +17,7 @@ interface PaymentItem {
   amount: number;
   kind: 'sub' | 'loan' | 'bill';
   day: number;
+  bankName?: string;
 }
 
 interface PaymentCalendarProps {
@@ -78,29 +80,37 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
           amount: subscriptionMonthlyTRY(sub, state.settings.rates),
           kind: 'sub',
           day: sub.billingDay,
+          bankName: sub.bankName,
         });
       }
     }
 
     const viewMonthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+    const startOffset = today >= 20 ? 1 : 0;
 
     for (const inst of state.installments) {
       if (!inst.active) continue;
       if (inst.loanType === 'kmh' && monthOffset < 0) continue;
       const rem = installmentRemainingMonths(inst);
+      let payAmt = installmentMonthlyPayment(inst);
       if (inst.loanType !== 'kmh') {
         if (rem <= 0) continue;
         if (inst.firstPaymentMonth && viewMonthKey < inst.firstPaymentMonth) continue;
         if (monthOffset < 0 && inst.startDate && viewMonthKey < inst.startDate.slice(0, 7)) {
           continue;
         }
-        if (monthOffset > 0) {
+        if (monthOffset >= 0) {
           if (inst.firstPaymentMonth) {
             const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
             const activeIdx = (year - fy) * 12 + (month - (fm - 1));
+            if (activeIdx < 0 || activeIdx >= rem) continue;
+            payAmt = installmentPaymentForStep(inst, activeIdx);
+          } else {
+            const activeIdx = monthOffset - startOffset;
             if (activeIdx >= rem) continue;
-          } else if (monthOffset >= rem) {
-            continue;
+            if (activeIdx >= 0) {
+              payAmt = installmentPaymentForStep(inst, activeIdx);
+            }
           }
         }
       }
@@ -108,9 +118,10 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
       pushItem(day, {
         id: `cal-inst-${inst.id}`,
         title: inst.title,
-        amount: installmentMonthlyPayment(inst),
+        amount: payAmt,
         kind: 'loan',
         day,
+        bankName: inst.bankName,
       });
     }
 
@@ -130,11 +141,12 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
         amount: tx.amount,
         kind: 'bill',
         day,
+        bankName: tx.bankName,
       });
     }
 
     return map;
-  }, [state, daysInMonth, year, month, monthOffset]);
+  }, [state, daysInMonth, year, month, monthOffset, today]);
 
   const monthTotal = useMemo(() => {
     let sum = 0;
@@ -360,7 +372,7 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
                 key={it.id}
                 className="flex items-center justify-between text-xs gap-2"
               >
-                <span className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-200 truncate">
+                <span className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-200 min-w-0">
                   <span
                     className={`h-2 w-2 rounded-full shrink-0 ${
                       it.kind === 'sub'
@@ -371,6 +383,11 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
                     }`}
                   />
                   <span className="truncate">{it.title}</span>
+                  {it.bankName && (
+                    <span className="shrink-0 rounded-md bg-slate-200/80 dark:bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                      {it.bankName}
+                    </span>
+                  )}
                 </span>
                 <span className="font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
                   {formatCurrency(it.amount)}

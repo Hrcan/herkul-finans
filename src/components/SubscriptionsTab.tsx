@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Calendar, Pencil, Plus, Power, Repeat, Trash2 } from 'lucide-react';
 import {
+  BANK_OPTIONS,
   BillingCycle,
   CATEGORY_EMOJI,
   Currency,
@@ -62,6 +63,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
   const [cycle, setCycle] = useState<BillingCycle>('monthly');
   const [billingDay, setBillingDay] = useState('15');
   const [category, setCategory] = useState(SUBSCRIPTION_CATEGORIES[0]);
+  const [bankName, setBankName] = useState('');
   const [categoryTouched, setCategoryTouched] = useState(false);
   const [color, setColor] = useState(SUBSCRIPTION_COLORS[0]);
 
@@ -77,6 +79,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
     setCycle('monthly');
     setBillingDay('15');
     setCategory(SUBSCRIPTION_CATEGORIES[0]);
+    setBankName('');
     setCategoryTouched(false);
     setColor(SUBSCRIPTION_COLORS[subscriptions.length % SUBSCRIPTION_COLORS.length]);
     setSheetOpen(true);
@@ -90,6 +93,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
     setCycle(sub.cycle);
     setBillingDay(String(sub.billingDay));
     setCategory(sub.category);
+    setBankName(sub.bankName || '');
     setCategoryTouched(true);
     setColor(sub.color);
     setSheetOpen(true);
@@ -116,6 +120,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
       cycle,
       billingDay: day,
       category,
+      bankName: bankName.trim() || undefined,
       active: true,
       color,
     };
@@ -210,9 +215,16 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
                       {sub.name.slice(0, 1).toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                        {sub.name}
-                      </p>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {sub.name}
+                        </p>
+                        {sub.bankName && (
+                          <span className="inline-flex items-center rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300 shrink-0">
+                            🏦 {sub.bankName}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         {CATEGORY_EMOJI[sub.category] ? `${CATEGORY_EMOJI[sub.category]} ` : ''}
                         {sub.category} • {cycleLabel(sub.cycle)}
@@ -444,6 +456,24 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
                   <option key={cat} value={cat}>
                     {CATEGORY_EMOJI[cat] ? `${CATEGORY_EMOJI[cat]} ` : ''}
                     {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Ödeme Yapılan Banka / Kart
+              </label>
+              <select
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              >
+                <option value="">Belirtilmedi</option>
+                {BANK_OPTIONS.map((b) => (
+                  <option key={b} value={b}>
+                    🏦 {b}
                   </option>
                 ))}
               </select>

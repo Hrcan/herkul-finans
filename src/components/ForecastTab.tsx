@@ -496,8 +496,8 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
             <input
               type="range"
               min="0"
-              max="50000"
-              step="500"
+              max="150000"
+              step="1000"
               value={extraIncome}
               onChange={(e) => setExtraIncome(Number(e.target.value))}
               className="w-full accent-emerald-500"
@@ -514,8 +514,8 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
             <input
               type="range"
               min="0"
-              max="50000"
-              step="500"
+              max="100000"
+              step="1000"
               value={extraExpense}
               onChange={(e) => setExtraExpense(Number(e.target.value))}
               className="w-full accent-rose-500"
@@ -531,11 +531,11 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
             <div className="flex items-center gap-2">
               <PieChart className="h-4 w-4 text-sky-500" />
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Yıllık Harcama Dağılımı
+                Gelecek 12 Ay Yük Dağılımı
               </h2>
             </div>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-              Son 12 ay tek seferlik giderler + 12 aylık düzenli gider, abonelik ve taksit toplamı
+              Sadece önümüzdeki 12 ayın kesinleşmiş kredi, KK yapılandırma, KMH faizi, abonelik ve sabit faturaları
             </p>
           </div>
 
@@ -579,7 +579,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
             {topSubs.map((sub, idx) => (
               <div
                 key={sub.id}
-                className="flex items-center justify-between rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] px-3.5 py-2.5"
+                className="flex items-center justify-between rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] px-3.5 py-2.5 gap-2"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-xs font-bold text-slate-400 w-4">{idx + 1}.</span>
@@ -587,9 +587,16 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
                     className="h-2.5 w-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: sub.color }}
                   />
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                    {sub.name}
-                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                      {sub.name}
+                    </p>
+                    {sub.bankName && (
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                        🏦 {sub.bankName}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
                   {formatCurrency(sub.yearlyTry)}/yıl

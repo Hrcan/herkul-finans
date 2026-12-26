@@ -113,17 +113,34 @@ export function installmentRemainingMonths(inst: Installment): number {
   return Math.max(0, inst.totalMonths - inst.paidMonths);
 }
 
+export function installmentPaymentForStep(inst: Installment, activeStepZeroIdx: number): number {
+  if (
+    activeStepZeroIdx === 0 &&
+    inst.paidMonths === 0 &&
+    inst.firstPaymentAmount &&
+    inst.firstPaymentAmount > 0
+  ) {
+    return inst.firstPaymentAmount;
+  }
+  return installmentMonthlyPayment(inst);
+}
+
 /**
  * Remaining total installment payments (principal + remaining interest/tax).
  * For KMH, returns the current used KMH debt balance.
  */
 export function installmentRemainingDebt(inst: Installment): number {
   if (inst.loanType === 'kmh') return inst.totalAmount;
-  return installmentMonthlyPayment(inst) * installmentRemainingMonths(inst);
+  const rem = installmentRemainingMonths(inst);
+  if (rem <= 0) return 0;
+  if (inst.paidMonths === 0 && inst.firstPaymentAmount && inst.firstPaymentAmount > 0) {
+    return inst.firstPaymentAmount + installmentMonthlyPayment(inst) * (rem - 1);
+  }
+  return installmentMonthlyPayment(inst) * rem;
 }
 
 /**
- * Remaining principal balance (Risk Merkezi / early payoff principal) after paidMonths.
+ * Remaining principal balance (early payoff principal) after paidMonths.
  */
 export function installmentRemainingPrincipal(inst: Installment): number {
   if (inst.loanType === 'kmh') return inst.totalAmount;
@@ -179,7 +196,7 @@ export function isLoanOrKmhDuplicateTx(t: Transaction): boolean {
         titleUp.includes('KMH') ||
         titleUp.includes('EK HESAP'))) ||
     (t.category === 'Kredi Kartı / Yapılandırma' &&
-      (titleUp.includes('KREDİ KARTI') || titleUp.includes('YAPILANDIRMA')))
+      (titleUp.includes('KREDİ KARTI') || titleUp.includes('YAPILANDIRMA') || titleUp.includes('KK ')))
   );
 }
 
@@ -197,7 +214,12 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
   let recurringExpenses = 0;
   let oneTimeExpenses = 0;
 
-  const hasActiveInstallments = state.installments.some((i) => i.active);
+  let actualMonthLoanAndCC = 0;
+  let actualMonthBillsAndSubs = 0;
+  let actualMonthTransfers = 0;
+  let actualMonthOther = 0;
+  let hasActualRecordedStatement = false;
+
   const excludedGroupIds = getExcludedGroupIds(state);
 
   for (const t of state.transactions) {
@@ -209,9 +231,19 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
       if (t.type === 'income') {
         oneTimeIncome += t.amount;
       } else {
-        // Avoid double-counting current month's already-paid loan/KMH/restructured KK bank rows on top of installmentsMonthly
-        if (!(hasActiveInstallments && isLoanOrKmhDuplicateTx(t))) {
-          oneTimeExpenses += t.amount;
+        oneTimeExpenses += t.amount;
+        if (
+          t.category === 'Kredi / Banka' ||
+          t.category === 'Kredi Kartı / Yapılandırma'
+        ) {
+          actualMonthLoanAndCC += t.amount;
+          hasActualRecordedStatement = true;
+        } else if (t.category === 'Faturalar' || t.category === 'Bağış / Yardım') {
+          actualMonthBillsAndSubs += t.amount;
+        } else if (t.category === 'Havale / EFT / Transfer') {
+          actualMonthTransfers += t.amount;
+        } else {
+          actualMonthOther += t.amount;
         }
       }
     } else {
@@ -223,7 +255,6 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
   }
 
   const income = recurringIncome + oneTimeIncome;
-  const directExpenses = recurringExpenses + oneTimeExpenses;
 
   const subscriptionsMonthly = totalSubscriptionsMonthlyTRY(
     state.subscriptions,
@@ -237,8 +268,16 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
   const installmentsRemainingDebt = totalInstallmentsRemainingDebt(state.installments);
   const installmentsRemainingPrincipal = totalInstallmentsRemainingPrincipal(state.installments);
 
+  // If this month already has actual recorded bank statement outflows (loans/CC/bills),
+  // use exact actual outflows so Dashboard reconciles 100% with PastHistory ("Son 12 Ay")
+  // instead of double-adding projected installments & subscriptions on top of actual paid rows.
+  const directExpenses = hasActualRecordedStatement
+    ? oneTimeExpenses
+    : recurringExpenses + oneTimeExpenses;
+  const totalOutflow = hasActualRecordedStatement
+    ? oneTimeExpenses
+    : directExpenses + subscriptionsMonthly + installmentsMonthly;
   const recurringOutflow = recurringExpenses + subscriptionsMonthly + installmentsMonthly;
-  const totalOutflow = directExpenses + subscriptionsMonthly + installmentsMonthly;
   const netBalance = income - totalOutflow;
   const recurringNetBalance = recurringIncome - recurringOutflow;
 
@@ -258,6 +297,11 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
     totalOutflow,
     netBalance,
     recurringNetBalance,
+    hasActualRecordedStatement,
+    actualMonthLoanAndCC,
+    actualMonthBillsAndSubs,
+    actualMonthTransfers,
+    actualMonthOther,
   };
 }
 
@@ -284,9 +328,15 @@ export function installmentFinishMonthLabel(inst: Installment): string {
   if (inst.loanType === 'kmh') return 'Sürekli (KMH)';
   const rem = installmentRemainingMonths(inst);
   if (rem <= 0) return 'Tamamlandı';
-  const now = new Date();
-  const finish = new Date(now.getFullYear(), now.getMonth() + rem - 1, 1);
   const months = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+  if (inst.firstPaymentMonth && /^\d{4}-\d{2}$/.test(inst.firstPaymentMonth)) {
+    const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
+    const finish = new Date(fy, fm - 1 + rem - 1, 1);
+    return `${months[finish.getMonth()]} ${finish.getFullYear()}`;
+  }
+  const now = new Date();
+  const startOffset = now.getDate() >= 20 ? 1 : 0;
+  const finish = new Date(now.getFullYear(), now.getMonth() + startOffset + rem - 1, 1);
   return `${months[finish.getMonth()]} ${finish.getFullYear()}`;
 }
 
@@ -449,13 +499,13 @@ export function generateForecast(
         const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
         const activeIdx = (y - fy) * 12 + (m - (fm - 1));
         if (activeIdx >= 0 && activeIdx < rem) {
-          instPayment += installmentMonthlyPayment(inst);
+          instPayment += installmentPaymentForStep(inst, activeIdx);
           if (activeIdx === rem - 1) {
             finishingInstallments.push(inst.title);
           }
         }
       } else if (i < rem) {
-        instPayment += installmentMonthlyPayment(inst);
+        instPayment += installmentPaymentForStep(inst, i);
         if (i === rem - 1) {
           finishingInstallments.push(inst.title);
         }
@@ -516,48 +566,54 @@ const SLICE_COLORS = [
 ];
 
 export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[] {
+  // Strictly breakdown of the UPCOMING 12-month obligations (exact match with generateForecast(state, 12))
   const map = new Map<string, number>();
   const now = new Date();
-  const cutoffDate = new Date(now.getFullYear(), now.getMonth() - 11, 1);
-  const cutoffKey = `${cutoffDate.getFullYear()}-${String(cutoffDate.getMonth() + 1).padStart(2, '0')}`;
+  const startOffset = now.getDate() >= 20 ? 1 : 0;
   const excludedGroupIds = getExcludedGroupIds(state);
 
-  let inst12 = 0;
-  for (const inst of state.installments) {
-    if (!inst.active) continue;
-    const monthsInYear = Math.min(12, installmentRemainingMonths(inst));
-    inst12 += installmentMonthlyPayment(inst) * monthsInYear;
-  }
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() + startOffset + i, 1);
+    const y = d.getFullYear();
+    const m = d.getMonth();
+    const monthKey = `${y}-${String(m + 1).padStart(2, '0')}`;
 
-  for (const tx of state.transactions) {
-    if (tx.type !== 'expense') continue;
-    if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
-    const freq = getTransactionFrequency(tx);
-    if (freq === 'once' && getMonthKey(tx.date) < cutoffKey) continue;
-    if (inst12 > 0 && freq === 'once' && tx.category === 'Kredi / Banka') {
-      const tu = tx.title.toUpperCase();
-      if (
-        tu.includes('TAKSİT') ||
-        tu.includes('TAKSIT') ||
-        tu.includes('KREDİ ÖDEMESİ') ||
-        tu.includes('KMH') ||
-        tu.includes('EK HESAP') ||
-        tu.includes('FAİZ')
-      ) {
+    for (const tx of state.transactions) {
+      if (tx.type !== 'expense') continue;
+      if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
+      if (!occursInMonth(tx, y, m)) continue;
+      const label = tx.category === 'Faturalar' ? 'Sabit Faturalar' : tx.category;
+      map.set(label, (map.get(label) ?? 0) + tx.amount);
+    }
+
+    for (const inst of state.installments) {
+      if (!inst.active) continue;
+      if (inst.loanType === 'kmh') {
+        map.set('KMH Faiz Yükü', (map.get('KMH Faiz Yükü') ?? 0) + installmentMonthlyPayment(inst));
         continue;
       }
+      const rem = installmentRemainingMonths(inst);
+      if (rem <= 0) continue;
+      const bucket =
+        inst.category === 'Kredi Kartı / Yapılandırma'
+          ? 'Kredi Kartı Yapılandırma'
+          : 'Bireysel Krediler';
+      if (inst.firstPaymentMonth) {
+        if (monthKey < inst.firstPaymentMonth) continue;
+        const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
+        const activeIdx = (y - fy) * 12 + (m - (fm - 1));
+        if (activeIdx >= 0 && activeIdx < rem) {
+          map.set(bucket, (map.get(bucket) ?? 0) + installmentPaymentForStep(inst, activeIdx));
+        }
+      } else if (i < rem) {
+        map.set(bucket, (map.get(bucket) ?? 0) + installmentPaymentForStep(inst, i));
+      }
     }
-    const annual = transactionAnnualEquivalent(tx);
-    map.set(tx.category, (map.get(tx.category) ?? 0) + annual);
   }
 
   const annualSubs = totalSubscriptionsYearlyTRY(state.subscriptions, state.settings.rates);
   if (annualSubs > 0) {
     map.set('Abonelikler', (map.get('Abonelikler') ?? 0) + annualSubs);
-  }
-
-  if (inst12 > 0) {
-    map.set('Taksitler', (map.get('Taksitler') ?? 0) + inst12);
   }
 
   const total = Array.from(map.values()).reduce((s, v) => s + v, 0);

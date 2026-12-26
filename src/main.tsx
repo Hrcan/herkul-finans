@@ -5,7 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { initGlobalErrorLogging } from './utils/logger';
 import './index.css';
 
-initGlobalErrorLogging('2.5.0');
+initGlobalErrorLogging('2.6.0');
 
 if (
   'serviceWorker' in navigator &&

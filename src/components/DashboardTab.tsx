@@ -52,19 +52,36 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   // Cashflow bar segments relative to max(income, totalOutflow)
   const barDenom = Math.max(1, summary.income, summary.totalOutflow);
-  const fixedPct = Math.round((summary.recurringExpenses / barDenom) * 100);
-  const oneTimePct = Math.round((summary.oneTimeExpenses / barDenom) * 100);
-  const subsPct = Math.round((summary.subscriptionsMonthly / barDenom) * 100);
-  const instPct = Math.round((summary.installmentsMonthly / barDenom) * 100);
+  const fixedPct = summary.hasActualRecordedStatement
+    ? Math.round((summary.actualMonthBillsAndSubs / barDenom) * 100)
+    : Math.round((summary.recurringExpenses / barDenom) * 100);
+  const oneTimePct = summary.hasActualRecordedStatement
+    ? Math.round((summary.actualMonthTransfers / barDenom) * 100)
+    : Math.round((summary.oneTimeExpenses / barDenom) * 100);
+  const instPct = summary.hasActualRecordedStatement
+    ? Math.round((summary.actualMonthLoanAndCC / barDenom) * 100)
+    : Math.round((summary.installmentsMonthly / barDenom) * 100);
+  const subsPct = summary.hasActualRecordedStatement
+    ? Math.round((summary.actualMonthOther / barDenom) * 100)
+    : Math.round((summary.subscriptionsMonthly / barDenom) * 100);
 
   // Donut Ring SVG data for monthly outflow breakdown
   const outflowTotal = Math.max(1, summary.totalOutflow);
-  const segments = [
-    { label: 'Sabit Gider', value: summary.recurringExpenses, color: '#38BDF8' },
-    { label: 'Tek Seferlik (Bu Ay)', value: summary.oneTimeExpenses, color: '#A855F7' },
-    { label: 'Kredi & Taksit', value: summary.installmentsMonthly, color: '#F59E0B' },
-    { label: 'Abonelik', value: summary.subscriptionsMonthly, color: '#10B981' },
-  ].filter((s) => s.value > 0);
+  const segments = (
+    summary.hasActualRecordedStatement
+      ? [
+          { label: 'Kredi, KK & KMH', value: summary.actualMonthLoanAndCC, color: '#F59E0B' },
+          { label: 'Transfer / EFT', value: summary.actualMonthTransfers, color: '#A855F7' },
+          { label: 'Harcama & POS', value: summary.actualMonthOther, color: '#10B981' },
+          { label: 'Faturalar & Bağış', value: summary.actualMonthBillsAndSubs, color: '#38BDF8' },
+        ]
+      : [
+          { label: 'Sabit Gider', value: summary.recurringExpenses, color: '#38BDF8' },
+          { label: 'Tek Seferlik (Bu Ay)', value: summary.oneTimeExpenses, color: '#A855F7' },
+          { label: 'Kredi & Taksit', value: summary.installmentsMonthly, color: '#F59E0B' },
+          { label: 'Abonelik', value: summary.subscriptionsMonthly, color: '#10B981' },
+        ]
+  ).filter((s) => s.value > 0);
 
   const radius = 42;
   const circumference = 2 * Math.PI * radius;
@@ -128,7 +145,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               {formatCurrency(summary.netBalance)}
             </p>
             <p className="mt-1 text-xs text-slate-300/80">
-              {summary.oneTimeExpenses > 0 && summary.recurringIncome > 0 ? (
+              {summary.hasActualRecordedStatement ? (
+                <>
+                  Gerçekleşen banka hareketleri özeti (Son 12 Ay mizanıyla birebir mutabık).
+                </>
+              ) : summary.oneTimeExpenses > 0 && summary.recurringIncome > 0 ? (
                 <>
                   Düzenli aylık net:{' '}
                   <strong
@@ -163,49 +184,45 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <div
                 className="h-full bg-sky-400 transition-all duration-500"
                 style={{ width: `${Math.min(100, fixedPct)}%` }}
-                title="Sabit Giderler"
               />
             )}
             {oneTimePct > 0 && (
               <div
                 className="h-full bg-purple-400 transition-all duration-500"
                 style={{ width: `${Math.min(100, oneTimePct)}%` }}
-                title="Bu Ayki Tek Seferlik Harcamalar"
               />
             )}
             {instPct > 0 && (
               <div
                 className="h-full bg-amber-400 transition-all duration-500"
                 style={{ width: `${Math.min(100, instPct)}%` }}
-                title="Kredi & Taksitler"
               />
             )}
             {subsPct > 0 && (
               <div
                 className="h-full bg-emerald-400 transition-all duration-500"
                 style={{ width: `${Math.min(100, subsPct)}%` }}
-                title="Abonelikler"
               />
             )}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-300/85">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-sky-400" />
-              Sabit Gider
+              {summary.hasActualRecordedStatement ? 'Faturalar' : 'Sabit Gider'}
             </span>
-            {summary.oneTimeExpenses > 0 && (
+            {(summary.oneTimeExpenses > 0 || summary.actualMonthTransfers > 0) && (
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-purple-400" />
-                Tek Seferlik
+                {summary.hasActualRecordedStatement ? 'Transfer / EFT' : 'Tek Seferlik'}
               </span>
             )}
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-amber-400" />
-              Kredi & Taksit
+              {summary.hasActualRecordedStatement ? 'Kredi, KK & KMH' : 'Kredi & Taksit'}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              Abonelik
+              {summary.hasActualRecordedStatement ? 'Harcama & POS' : 'Abonelik'}
             </span>
           </div>
         </div>
@@ -369,24 +386,42 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               </div>
               <ChevronRight className="h-4 w-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
             </div>
-            <div className="mt-3">
-              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                12 Ay Ort. {forecast12.avgMonthlyNet >= 0 ? 'Birikim' : 'Açık'}
-              </p>
-              <p
-                className={`mt-0.5 text-lg font-extrabold tabular-nums ${
-                  forecast12.avgMonthlyNet >= 0
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-rose-600 dark:text-rose-400'
-                }`}
-              >
-                {forecast12.avgMonthlyNet >= 0 ? '+' : ''}
-                {formatCurrency(forecast12.avgMonthlyNet)}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                Yıl sonu: {formatCurrency(forecast12.totalPeriodNet)}
-              </p>
-            </div>
+            {forecast12.totalAnnualIncome === 0 ? (
+              <div className="mt-3">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  12 Ay Ort. Sabit Yük
+                </p>
+                <p className="mt-0.5 text-lg font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
+                  {formatCurrency(
+                    forecast12.months.length > 0
+                      ? forecast12.totalAnnualSpending / forecast12.months.length
+                      : 0
+                  )}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                  Yıllık toplam: {formatCurrency(forecast12.totalAnnualSpending)}
+                </p>
+              </div>
+            ) : (
+              <div className="mt-3">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  12 Ay Ort. {forecast12.avgMonthlyNet >= 0 ? 'Birikim' : 'Açık'}
+                </p>
+                <p
+                  className={`mt-0.5 text-lg font-extrabold tabular-nums ${
+                    forecast12.avgMonthlyNet >= 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {forecast12.avgMonthlyNet >= 0 ? '+' : ''}
+                  {formatCurrency(forecast12.avgMonthlyNet)}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                  Yıl sonu: {formatCurrency(forecast12.totalPeriodNet)}
+                </p>
+              </div>
+            )}
           </button>
         </div>
       </div>
@@ -439,7 +474,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                           {sub.name}
                         </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {sub.bankName ? `🏦 ${sub.bankName} • ` : ''}
                           {cycleLabel(sub.cycle)} •{' '}
                           <span className={days <= 3 ? 'text-amber-500 font-semibold' : ''}>
                             {days === 0 ? 'Bugün' : `${days} gün sonra`}
@@ -495,7 +531,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                         {tx.title}
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {tx.bankName ? `🏦 ${tx.bankName} • ` : ''}
                         {tx.category} •{' '}
                         {getTransactionFrequency(tx) !== 'once'
                           ? frequencyLabel(getTransactionFrequency(tx))

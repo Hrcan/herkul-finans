@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BANK_OPTIONS,
   CreditCardExpense,
   CustomCategory,
   InternalTransfer,
@@ -163,6 +164,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const [categoryTouched, setCategoryTouched] = useState(false);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [frequency, setFrequency] = useState<TransactionFrequency>('monthly');
+  const [bankName, setBankName] = useState('');
   const [groupId, setGroupId] = useState<string>('');
 
   const categories = type === 'income' ? incomeCategories : expenseCategories;
@@ -184,6 +186,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     setCategoryTouched(false);
     setDate(new Date().toISOString().slice(0, 10));
     setFrequency('monthly');
+    setBankName('');
     setGroupId('');
     setSheetOpen(true);
   };
@@ -197,6 +200,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     setCategoryTouched(true);
     setDate(tx.date);
     setFrequency(getTransactionFrequency(tx));
+    setBankName(tx.bankName || '');
     setGroupId(tx.groupId || '');
     setSheetOpen(true);
   };
@@ -228,6 +232,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       date,
       recurring: frequency !== 'once',
       frequency,
+      bankName: bankName.trim() || undefined,
       groupId: groupId || undefined,
     };
 
@@ -299,6 +304,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         return (
           t.title.toLowerCase().includes(q) ||
           t.category.toLowerCase().includes(q) ||
+          (t.bankName && t.bankName.toLowerCase().includes(q)) ||
           (t.note && t.note.toLowerCase().includes(q))
         );
       })
@@ -387,6 +393,11 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
                 {tx.title}
               </p>
+              {tx.bankName && (
+                <span className="inline-flex items-center rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300 shrink-0">
+                  🏦 {tx.bankName}
+                </span>
+              )}
               {freq !== 'once' && (
                 <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
                   <RefreshCw className="h-2.5 w-2.5" />
@@ -946,24 +957,44 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Kategori
-              </label>
-              <select
-                value={category}
-                onChange={(e) => {
-                  setCategory(e.target.value);
-                  setCategoryTouched(true);
-                }}
-                className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                {categories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {getCategoryEmoji(cat, customCategories)} {cat}
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Kategori
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => {
+                    setCategory(e.target.value);
+                    setCategoryTouched(true);
+                  }}
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {getCategoryEmoji(cat, customCategories)} {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Banka / Hesap
+                </label>
+                <select
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                >
+                  <option value="">Belirtilmedi</option>
+                  {BANK_OPTIONS.map((b) => (
+                    <option key={b} value={b}>
+                      🏦 {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* Optional Payment Group Link */}

@@ -17,9 +17,19 @@ export interface Transaction {
   date: string; // YYYY-MM-DD
   recurring: boolean;
   frequency?: TransactionFrequency;
+  bankName?: string; // Paying / receiving bank (e.g. İş Bankası, Garanti BBVA, Halkbank)
   note?: string;
   groupId?: string; // Optional link to a PaymentGroup (emanet / bağlı ödeme)
 }
+
+export const BANK_OPTIONS = [
+  'Halkbank',
+  'İş Bankası',
+  'Garanti BBVA',
+  'VakıfBank',
+  'Ziraat Bankası',
+  'Nakit / Diğer',
+];
 
 export interface PaymentGroup {
   id: string;
@@ -37,6 +47,7 @@ export interface Subscription {
   cycle: BillingCycle;
   billingDay: number; // 1..31
   category: string;
+  bankName?: string; // Which bank / card pays this subscription
   active: boolean;
   color: string;
 }
@@ -57,6 +68,7 @@ export interface Installment {
   startDate: string; // YYYY-MM-DD
   paymentDay?: number; // 1..31
   firstPaymentMonth?: string; // Optional YYYY-MM for delayed first installment
+  firstPaymentAmount?: number; // Optional different first installment amount (e.g. broken period interest)
   customMonthlyPayment?: number; // Optional fixed installment payment override
   category: string;
   active: boolean;
