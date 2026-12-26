@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { FinanceState } from '../types/finance';
 import {
   formatCurrency,
@@ -30,14 +30,31 @@ const MONTH_FULL_TR = [
 
 export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
   const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
   const today = now.getDate();
+
+  const [monthOffset, setMonthOffset] = useState(0);
+  const viewDate = new Date(currentYear, currentMonth + monthOffset, 1);
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const isCurrentMonth = monthOffset === 0;
+
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  // Monday-based offset (0 = Mon .. 6 = Sun)
   const firstDayOffset = (new Date(year, month, 1).getDay() + 6) % 7;
 
   const [selectedDay, setSelectedDay] = useState<number>(today);
+  const effectiveSelectedDay = Math.min(daysInMonth, Math.max(1, selectedDay));
+
+  const changeMonth = (delta: number) => {
+    setMonthOffset((prev) => prev + delta);
+    setSelectedDay(1);
+  };
+
+  const resetToToday = () => {
+    setMonthOffset(0);
+    setSelectedDay(today);
+  };
 
   const itemsByDay = useMemo(() => {
     const map = new Map<number, PaymentItem[]>();
@@ -60,7 +77,13 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
     }
 
     for (const inst of state.installments) {
-      if (!inst.active || installmentRemainingMonths(inst) <= 0) continue;
+      if (!inst.active) continue;
+      const rem = installmentRemainingMonths(inst);
+      // For future months (monthOffset > 0), only show loans that haven't finished yet
+      if (inst.loanType !== 'kmh') {
+        if (rem <= 0) continue;
+        if (monthOffset > 0 && monthOffset > rem) continue;
+      }
       const day = inst.paymentDay ?? (parseInt(inst.startDate.slice(8, 10), 10) || 15);
       pushItem(day, {
         id: `cal-inst-${inst.id}`,
@@ -72,9 +95,15 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
     }
 
     for (const tx of state.transactions) {
+      if (tx.type !== 'expense') continue;
       const freq = getTransactionFrequency(tx);
-      if (tx.type !== 'expense' || freq === 'once') continue;
-      if (!occursInMonth(tx, year, month)) continue;
+      if (freq === 'once') {
+        // Show actual one-time bills/expenses for that month only if they are Faturalar
+        if (tx.category !== 'Faturalar') continue;
+        if (!occursInMonth(tx, year, month)) continue;
+      } else {
+        if (!occursInMonth(tx, year, month)) continue;
+      }
       const day = parseInt(tx.date.slice(8, 10), 10) || 1;
       pushItem(day, {
         id: `cal-tx-${tx.id}`,
@@ -86,10 +115,19 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
     }
 
     return map;
-  }, [state, daysInMonth, year, month]);
+  }, [state, daysInMonth, year, month, monthOffset]);
 
-  // Total due in the next 7 days (including today)
+  const monthTotal = useMemo(() => {
+    let sum = 0;
+    for (const list of itemsByDay.values()) {
+      sum += list.reduce((s, item) => s + item.amount, 0);
+    }
+    return sum;
+  }, [itemsByDay]);
+
+  // Total due in the next 7 days (when viewing current month)
   const next7DaysTotal = useMemo(() => {
+    if (!isCurrentMonth) return 0;
     let sum = 0;
     for (let offset = 0; offset < 7; offset++) {
       const d = ((today - 1 + offset) % daysInMonth) + 1;
@@ -99,14 +137,15 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
       }
     }
     return sum;
-  }, [itemsByDay, today, daysInMonth]);
+  }, [itemsByDay, today, daysInMonth, isCurrentMonth]);
 
-  const selectedItems = itemsByDay.get(selectedDay) ?? [];
+  const selectedItems = itemsByDay.get(effectiveSelectedDay) ?? [];
   const selectedTotal = selectedItems.reduce((s, i) => s + i.amount, 0);
 
   const nearestPayment = useMemo(() => {
+    const startDay = isCurrentMonth ? today : 1;
     for (let offset = 0; offset < daysInMonth; offset++) {
-      const d = ((today - 1 + offset) % daysInMonth) + 1;
+      const d = ((startDay - 1 + offset) % daysInMonth) + 1;
       const list = itemsByDay.get(d);
       if (list && list.length > 0) {
         const total = list.reduce((s, i) => s + i.amount, 0);
@@ -114,7 +153,7 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
       }
     }
     return null;
-  }, [itemsByDay, today, daysInMonth]);
+  }, [itemsByDay, today, daysInMonth, isCurrentMonth]);
 
   const cells: (number | null)[] = [
     ...Array.from({ length: firstDayOffset }, () => null),
@@ -123,18 +162,59 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
 
   return (
     <section className="glass-card rounded-3xl p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
-          <CalendarDays className="h-4 w-4 text-emerald-500" />
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Ödeme Takvimi — {MONTH_FULL_TR[month]} {year}
-            </h2>
+          <CalendarDays className="h-4 w-4 text-emerald-500 shrink-0" />
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Ödeme Takvimi
+          </h2>
+        </div>
+
+        {/* Month Switcher Controls */}
+        <div className="flex items-center gap-1.5">
+          {!isCurrentMonth && (
+            <button
+              type="button"
+              onClick={resetToToday}
+              className="rounded-xl bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 transition-colors"
+            >
+              Bugün
+            </button>
+          )}
+          <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-white/[0.06] p-0.5">
+            <button
+              type="button"
+              onClick={() => changeMonth(-1)}
+              aria-label="Önceki ay"
+              className="rounded-lg p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/10 transition-colors"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="min-w-[96px] text-center text-xs font-extrabold text-slate-900 dark:text-white px-1">
+              {MONTH_FULL_TR[month]} {year}
+            </span>
+            <button
+              type="button"
+              onClick={() => changeMonth(1)}
+              aria-label="Sonraki ay"
+              className="rounded-lg p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/10 transition-colors"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
           </div>
         </div>
-        <span className="rounded-full bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
-          7 Günlük Ödeme: {formatCurrency(next7DaysTotal)}
+      </div>
+
+      {/* Summary Badge Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <span className="rounded-full bg-slate-100 dark:bg-white/[0.06] px-3 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+          {MONTH_FULL_TR[month]} Toplamı: {formatCurrency(monthTotal)}
         </span>
+        {isCurrentMonth && (
+          <span className="rounded-full bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+            7 Günlük Ödeme: {formatCurrency(next7DaysTotal)}
+          </span>
+        )}
       </div>
 
       {/* Weekday headers */}
@@ -157,78 +237,77 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
           const hasSub = items.some((i) => i.kind === 'sub');
           const hasLoan = items.some((i) => i.kind === 'loan');
           const hasBill = items.some((i) => i.kind === 'bill');
-          const isToday = day === today;
-          const isSelected = day === selectedDay;
+          const isToday = isCurrentMonth && day === today;
+          const isSelected = day === effectiveSelectedDay;
 
           return (
             <button
               key={day}
               type="button"
               onClick={() => setSelectedDay(day)}
-              className={`h-10 rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold tabular-nums transition-all ${
+              className={`relative flex flex-col items-center justify-center h-10 rounded-xl text-xs font-bold tabular-nums transition-all ${
                 isSelected
-                  ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/25'
+                  ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25'
                   : isToday
-                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/40'
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 ring-1 ring-emerald-500/40'
                   : items.length > 0
-                  ? 'bg-slate-100/80 dark:bg-white/[0.05] text-slate-800 dark:text-slate-100'
-                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.04]'
+                  ? 'bg-slate-100/90 dark:bg-white/[0.05] text-slate-800 dark:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-white/10'
+                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100/60 dark:hover:bg-white/[0.03]'
               }`}
             >
               <span>{day}</span>
-              <span className="flex items-center gap-0.5 h-1.5">
-                {hasSub && (
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      isSelected ? 'bg-white' : 'bg-emerald-400'
-                    }`}
-                  />
-                )}
-                {hasLoan && (
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      isSelected ? 'bg-amber-200' : 'bg-amber-400'
-                    }`}
-                  />
-                )}
-                {hasBill && (
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      isSelected ? 'bg-sky-200' : 'bg-sky-400'
-                    }`}
-                  />
-                )}
-              </span>
+              {items.length > 0 && (
+                <span className="mt-0.5 flex items-center gap-0.5">
+                  {hasSub && (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isSelected ? 'bg-slate-950' : 'bg-emerald-400'
+                      }`}
+                    />
+                  )}
+                  {hasLoan && (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isSelected ? 'bg-slate-950' : 'bg-amber-400'
+                      }`}
+                    />
+                  )}
+                  {hasBill && (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isSelected ? 'bg-slate-950' : 'bg-sky-400'
+                      }`}
+                    />
+                  )}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
       {/* Legend */}
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+      <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-emerald-400" />
-          Abonelik
+          <span className="h-2 w-2 rounded-full bg-emerald-400" /> Abonelik
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-amber-400" />
-          Kredi / Taksit
+          <span className="h-2 w-2 rounded-full bg-amber-400" /> Kredi / Taksit
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-sky-400" />
-          Düzenli Gider
+          <span className="h-2 w-2 rounded-full bg-sky-400" /> Fatura / Gider
         </span>
       </div>
 
-      {/* Selected Day Details */}
-      <div className="mt-3.5 pt-3.5 border-t border-slate-200/70 dark:border-white/[0.07]">
-        <div className="flex items-center justify-between text-xs mb-2">
-          <span className="font-bold text-slate-700 dark:text-slate-200">
-            {selectedDay} {MONTH_FULL_TR[month]} Ödemeleri
-          </span>
-          {selectedItems.length > 0 && (
-            <span className="font-extrabold tabular-nums text-slate-900 dark:text-white">
-              Toplam: {formatCurrency(selectedTotal)}
+      {/* Selected day details */}
+      <div className="mt-4 rounded-2xl bg-slate-100/80 dark:bg-white/[0.04] p-3.5">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+            {effectiveSelectedDay} {MONTH_FULL_TR[month]} Ödemeleri
+          </p>
+          {selectedTotal > 0 && (
+            <span className="text-xs font-extrabold tabular-nums text-rose-600 dark:text-rose-400">
+              {formatCurrency(selectedTotal)}
             </span>
           )}
         </div>
@@ -238,11 +317,11 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Bu güne planlı ödeme görünmüyor.
             </p>
-            {nearestPayment && nearestPayment.day !== selectedDay && (
+            {nearestPayment && nearestPayment.day !== effectiveSelectedDay && (
               <button
                 type="button"
                 onClick={() => setSelectedDay(nearestPayment.day)}
-                className="rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums transition-colors"
+                className="rounded-xl bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 transition-colors tabular-nums"
               >
                 En yakın: Ayın {nearestPayment.day}. günü ({formatCurrency(nearestPayment.total)}) →
               </button>
@@ -250,27 +329,25 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
           </div>
         ) : (
           <div className="space-y-1.5">
-            {selectedItems.map((item) => (
+            {selectedItems.map((it) => (
               <div
-                key={item.id}
-                className="flex items-center justify-between rounded-xl bg-slate-100/70 dark:bg-white/[0.04] px-3 py-2 text-xs"
+                key={it.id}
+                className="flex items-center justify-between text-xs gap-2"
               >
-                <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-200 truncate">
                   <span
                     className={`h-2 w-2 rounded-full shrink-0 ${
-                      item.kind === 'sub'
+                      it.kind === 'sub'
                         ? 'bg-emerald-400'
-                        : item.kind === 'loan'
+                        : it.kind === 'loan'
                         ? 'bg-amber-400'
                         : 'bg-sky-400'
                     }`}
                   />
-                  <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                    {item.title}
-                  </span>
-                </div>
-                <span className="font-bold tabular-nums text-slate-900 dark:text-white shrink-0 ml-2">
-                  {formatCurrency(item.amount)}
+                  <span className="truncate">{it.title}</span>
+                </span>
+                <span className="font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                  {formatCurrency(it.amount)}
                 </span>
               </div>
             ))}

@@ -127,7 +127,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               {formatCurrency(summary.netBalance)}
             </p>
             <p className="mt-1 text-xs text-slate-300/80">
-              {summary.oneTimeExpenses > 0 ? (
+              {summary.oneTimeExpenses > 0 && summary.recurringIncome > 0 ? (
                 <>
                   Düzenli aylık net:{' '}
                   <strong
@@ -139,6 +139,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                     {formatCurrency(summary.recurringNetBalance)}
                   </strong>{' '}
                   • Bu ay {formatCurrency(summary.oneTimeExpenses)} tek seferlik harcama dahil.
+                </>
+              ) : summary.oneTimeExpenses > 0 ? (
+                <>
+                  Bu ay {formatCurrency(summary.oneTimeExpenses)} tek seferlik harcama/transfer +{' '}
+                  {formatCurrency(summary.installmentsMonthly + summary.subscriptionsMonthly)} kredi &
+                  abonelik dahil.
                 </>
               ) : isPositive ? (
                 'Tüm gider, abonelik ve kredi taksitlerinden sonra bu ay kalan net tutar.'

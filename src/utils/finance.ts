@@ -176,16 +176,19 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
       if (t.type === 'income') {
         oneTimeIncome += t.amount;
       } else {
-        // Avoid double-counting current month's already-paid loan/KMH bank rows on top of installmentsMonthly
-        const titleUp = t.title.toUpperCase();
+        // Avoid double-counting current month's already-paid loan/KMH/restructured KK bank rows on top of installmentsMonthly
+        const titleUp = t.title.toLocaleUpperCase('tr-TR');
         const isLoanOrKmhPayment =
           hasActiveInstallments &&
-          t.category === 'Kredi / Banka' &&
-          (titleUp.includes('TAKSİT') ||
-            titleUp.includes('TAKSIT') ||
-            titleUp.includes('KREDİ ÖDEMESİ') ||
-            titleUp.includes('KMH') ||
-            titleUp.includes('EK HESAP'));
+          ((t.category === 'Kredi / Banka' &&
+            (titleUp.includes('TAKSİT') ||
+              titleUp.includes('TAKSIT') ||
+              titleUp.includes('KREDİ') ||
+              titleUp.includes('KREDI') ||
+              titleUp.includes('KMH') ||
+              titleUp.includes('EK HESAP'))) ||
+            (t.category === 'Kredi Kartı / Yapılandırma' &&
+              (titleUp.includes('KREDİ KARTI') || titleUp.includes('YAPILANDIRMA'))));
         if (!isLoanOrKmhPayment) {
           oneTimeExpenses += t.amount;
         }
