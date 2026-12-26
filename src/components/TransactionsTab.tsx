@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -13,10 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  CATEGORY_EMOJI,
   CreditCardExpense,
-  EXPENSE_CATEGORIES,
-  INCOME_CATEGORIES,
+  CustomCategory,
   InternalTransfer,
   Transaction,
   TransactionFrequency,
@@ -25,6 +23,8 @@ import {
 import {
   formatCurrency,
   frequencyLabel,
+  getAllCategories,
+  getCategoryEmoji,
   getMonthKey,
   getTransactionFrequency,
   guessExpenseCategory,
@@ -38,10 +38,15 @@ import {
 } from './ExtraViews';
 import { MoneyInput } from './MoneyInput';
 
+type SubTabKey = 'main' | 'cc' | 'platforms' | 'transfers';
+
 interface TransactionsTabProps {
   transactions: Transaction[];
   internalTransfers?: InternalTransfer[];
   creditCardExpenses?: CreditCardExpense[];
+  customCategories?: CustomCategory[];
+  subTab?: SubTabKey;
+  onSubTabChange?: (next: SubTabKey) => void;
   onAdd: (tx: Omit<Transaction, 'id'>) => void;
   onUpdate: (tx: Transaction) => void;
   onDelete: (id: string) => void;
@@ -54,6 +59,26 @@ const FREQUENCY_OPTIONS: { key: TransactionFrequency; label: string }[] = [
   { key: 'semiannual', label: '6 Aylık' },
   { key: 'yearly', label: 'Yıllık' },
 ];
+
+const QUICK_TEMPLATES: {
+  label: string;
+  emoji: string;
+  title: string;
+  category: string;
+  type: TransactionType;
+  frequency: TransactionFrequency;
+}[] = [
+  { label: 'Maaş', emoji: '💼', title: 'Maaş', category: 'Maaş', type: 'income', frequency: 'once' },
+  { label: 'Elektrik', emoji: '⚡', title: 'Elektrik Faturası', category: 'Faturalar', type: 'expense', frequency: 'once' },
+  { label: 'Doğalgaz', emoji: '🔥', title: 'Doğalgaz Faturası', category: 'Faturalar', type: 'expense', frequency: 'once' },
+  { label: 'Su', emoji: '💧', title: 'Su Faturası', category: 'Faturalar', type: 'expense', frequency: 'once' },
+  { label: 'Akaryakıt', emoji: '⛽', title: 'Akaryakıt', category: 'Ulaşım / Akaryakıt', type: 'expense', frequency: 'once' },
+  { label: 'Yemek', emoji: '🍽️', title: 'Yemek', category: 'Yemek / Restoran', type: 'expense', frequency: 'once' },
+  { label: 'Market', emoji: '🛒', title: 'Market', category: 'Market / Gıda', type: 'expense', frequency: 'once' },
+  { label: 'Eczane', emoji: '💊', title: 'Eczane / İlaç', category: 'İlaç / Eczane', type: 'expense', frequency: 'once' },
+];
+
+const INITIAL_VISIBLE = 30;
 
 const MONTH_NAMES_TR = [
   'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
@@ -71,11 +96,20 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   transactions,
   internalTransfers = [],
   creditCardExpenses = [],
+  customCategories = [],
+  subTab: controlledSubTab,
+  onSubTabChange,
   onAdd,
   onUpdate,
   onDelete,
 }) => {
-  const [subTab, setSubTab] = useState<'main' | 'cc' | 'platforms' | 'transfers'>('main');
+  const [internalSubTab, setInternalSubTab] = useState<SubTabKey>('main');
+  const subTab = controlledSubTab ?? internalSubTab;
+  const setSubTab = (next: SubTabKey) => {
+    setInternalSubTab(next);
+    onSubTabChange?.(next);
+  };
+
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -86,24 +120,47 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+  const [listLimit, setListLimit] = useState(INITIAL_VISIBLE);
+  const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    setListLimit(INITIAL_VISIBLE);
+  }, [filter, selectedCategory, selectedMonth, searchQuery, viewMode]);
+
+  const expenseCategories = useMemo(
+    () => getAllCategories('expense', customCategories),
+    [customCategories]
+  );
+  const incomeCategories = useMemo(
+    () => getAllCategories('income', customCategories),
+    [customCategories]
+  );
 
   // Form state
   const [type, setType] = useState<TransactionType>('expense');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
+  const [category, setCategory] = useState(expenseCategories[0]);
   const [categoryTouched, setCategoryTouched] = useState(false);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [frequency, setFrequency] = useState<TransactionFrequency>('monthly');
 
-  const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const categories = type === 'income' ? incomeCategories : expenseCategories;
+
+  const applyTemplate = (tpl: (typeof QUICK_TEMPLATES)[number]) => {
+    setType(tpl.type);
+    setTitle(tpl.title);
+    setCategory(tpl.category);
+    setCategoryTouched(true);
+    setFrequency(tpl.frequency);
+  };
 
   const openNew = () => {
     setEditingId(null);
     setType('expense');
     setTitle('');
     setAmount('');
-    setCategory(EXPENSE_CATEGORIES[0]);
+    setCategory(expenseCategories[0]);
     setCategoryTouched(false);
     setDate(new Date().toISOString().slice(0, 10));
     setFrequency('monthly');
@@ -124,7 +181,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
   const handleTypeChange = (nextType: TransactionType) => {
     setType(nextType);
-    setCategory(nextType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
+    setCategory(nextType === 'income' ? incomeCategories[0] : expenseCategories[0]);
     setCategoryTouched(false);
   };
 
@@ -299,7 +356,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       >
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-white/[0.06] text-base">
-            {CATEGORY_EMOJI[tx.category] || '💳'}
+            {getCategoryEmoji(tx.category, customCategories)}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -407,7 +464,10 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       </div>
 
       {subTab === 'cc' ? (
-        <CreditCardDetailView items={creditCardExpenses} />
+        <CreditCardDetailView
+          items={creditCardExpenses}
+          customCategories={customCategories}
+        />
       ) : subTab === 'platforms' ? (
         <PlatformsDetailView
           transactions={transactions}
@@ -583,7 +643,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                     : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-white/10'
                 }`}
               >
-                <span>{CATEGORY_EMOJI[chip.name] || '📦'}</span>
+                <span>{getCategoryEmoji(chip.name, customCategories)}</span>
                 <span>{chip.name}</span>
                 <span className={active ? 'text-emerald-100' : 'text-slate-400'}>
                   ({chip.count})
@@ -642,6 +702,9 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               isExpenseGroup && groupedCategories.grandExpense > 0
                 ? Math.round((grp.totalExpense / groupedCategories.grandExpense) * 100)
                 : 0;
+            const grpLimit = groupLimits[grp.category] ?? INITIAL_VISIBLE;
+            const visibleItems = grp.items.slice(0, grpLimit);
+            const remaining = grp.items.length - visibleItems.length;
 
             return (
               <div key={grp.category} className="glass-card rounded-3xl overflow-hidden">
@@ -653,7 +716,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-100 dark:bg-white/[0.06] text-xl">
-                        {CATEGORY_EMOJI[grp.category] || '📦'}
+                        {getCategoryEmoji(grp.category, customCategories)}
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
@@ -699,7 +762,21 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
                 {isOpen && (
                   <div className="border-t border-slate-200/70 dark:border-white/[0.06] bg-slate-50/50 dark:bg-black/15 p-2.5 space-y-2">
-                    {grp.items.map((tx) => renderTransactionRow(tx))}
+                    {visibleItems.map((tx) => renderTransactionRow(tx))}
+                    {remaining > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setGroupLimits((prev) => ({
+                            ...prev,
+                            [grp.category]: (prev[grp.category] ?? INITIAL_VISIBLE) + INITIAL_VISIBLE,
+                          }))
+                        }
+                        className="w-full rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[0.04] py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors"
+                      >
+                        Daha fazla göster (+{remaining})
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -707,7 +784,18 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
           })}
         </div>
       ) : (
-        <div className="space-y-2.5">{filtered.map((tx) => renderTransactionRow(tx))}</div>
+        <div className="space-y-2.5">
+          {filtered.slice(0, listLimit).map((tx) => renderTransactionRow(tx))}
+          {filtered.length > listLimit && (
+            <button
+              type="button"
+              onClick={() => setListLimit((prev) => prev + INITIAL_VISIBLE)}
+              className="w-full rounded-2xl border border-slate-200/80 dark:border-white/10 glass-card py-2.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors"
+            >
+              Daha fazla göster (+{filtered.length - listLimit})
+            </button>
+          )}
+        </div>
       )}
         </>
       )}
@@ -720,6 +808,31 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         onClose={() => setSheetOpen(false)}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {!editingId && (
+            <div>
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                Hızlı Şablonlar
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.label}
+                    type="button"
+                    onClick={() => applyTemplate(tpl)}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold border transition-colors ${
+                      title === tpl.title && type === tpl.type
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-slate-100 dark:bg-white/[0.05] text-slate-700 dark:text-slate-200 border-slate-200/70 dark:border-white/10 hover:border-emerald-500/50'
+                    }`}
+                  >
+                    <span>{tpl.emoji}</span>
+                    <span>{tpl.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 dark:bg-slate-800/80 p-1">
             <button
               type="button"
@@ -799,8 +912,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               >
                 {categories.map((cat) => (
                   <option key={cat} value={cat}>
-                    {CATEGORY_EMOJI[cat] ? `${CATEGORY_EMOJI[cat]} ` : ''}
-                    {cat}
+                    {getCategoryEmoji(cat, customCategories)} {cat}
                   </option>
                 ))}
               </select>
@@ -850,3 +962,4 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     </div>
   );
 };
+

@@ -60,6 +60,8 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   const [totalMonths, setTotalMonths] = useState('12');
   const [paidMonths, setPaidMonths] = useState('0');
   const [paymentDay, setPaymentDay] = useState('15');
+  const [firstPaymentMonth, setFirstPaymentMonth] = useState('');
+  const [rawCustomMonthly, setRawCustomMonthly] = useState('');
   const [category, setCategory] = useState(LOAN_CATEGORIES[0]);
 
   const monthlyTotal = totalInstallmentsMonthlyTRY(installments);
@@ -78,6 +80,8 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     setTotalMonths('12');
     setPaidMonths('0');
     setPaymentDay('15');
+    setFirstPaymentMonth('');
+    setRawCustomMonthly('');
     setCategory(LOAN_CATEGORIES[0]);
     setSheetOpen(true);
   };
@@ -97,6 +101,12 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     setTotalMonths(String(inst.totalMonths || 12));
     setPaidMonths(String(inst.paidMonths || 0));
     setPaymentDay(String(inst.paymentDay ?? 15));
+    setFirstPaymentMonth(inst.firstPaymentMonth || '');
+    setRawCustomMonthly(
+      inst.customMonthlyPayment && inst.customMonthlyPayment > 0
+        ? String(inst.customMonthlyPayment)
+        : ''
+    );
     setCategory(inst.category);
     setSheetOpen(true);
   };
@@ -108,6 +118,8 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
         setInterestRateStr('4,50');
       }
       setIncludeTax(true);
+      setFirstPaymentMonth('');
+      setRawCustomMonthly('');
       setCategory('Kredi / Banka');
     } else if (next === 'loan') {
       if (!interestRateStr || interestRateStr === '0' || interestRateStr === '4,50') {
@@ -124,6 +136,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   // Live preview object
   const parsedAmt = parseFloat(rawAmount) || 0;
   const parsedLimit = parseFloat(rawKmhLimit) || 0;
+  const parsedCustomMonthly = parseFloat(rawCustomMonthly) || 0;
   const parsedRate = parseFloat(interestRateStr.replace(',', '.')) || 0;
   const parsedMonths = Math.max(1, parseInt(totalMonths, 10) || 1);
   const parsedPaid = Math.min(parsedMonths, Math.max(0, parseInt(paidMonths, 10) || 0));
@@ -140,6 +153,9 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     totalMonths: loanType === 'kmh' ? 0 : parsedMonths,
     paidMonths: loanType === 'kmh' ? 0 : parsedPaid,
     paymentDay: Math.min(31, Math.max(1, parseInt(paymentDay, 10) || 15)),
+    firstPaymentMonth: loanType !== 'kmh' && firstPaymentMonth ? firstPaymentMonth : undefined,
+    customMonthlyPayment:
+      loanType !== 'kmh' && parsedCustomMonthly > 0 ? parsedCustomMonthly : undefined,
     startDate: new Date().toISOString().slice(0, 10),
     category,
     active: true,
@@ -168,6 +184,9 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
       totalMonths: loanType === 'kmh' ? 0 : parsedMonths,
       paidMonths: loanType === 'kmh' ? 0 : parsedPaid,
       paymentDay: Math.min(31, Math.max(1, parseInt(paymentDay, 10) || 15)),
+      firstPaymentMonth: loanType !== 'kmh' && firstPaymentMonth ? firstPaymentMonth : undefined,
+      customMonthlyPayment:
+        loanType !== 'kmh' && parsedCustomMonthly > 0 ? parsedCustomMonthly : undefined,
       startDate: new Date().toISOString().slice(0, 10),
       category,
       active: true,
@@ -713,6 +732,31 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                       {d}. gün
                     </button>
                   ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      İlk Ödeme Ayı (Opsiyonel)
+                    </label>
+                    <input
+                      type="month"
+                      value={firstPaymentMonth}
+                      onChange={(e) => setFirstPaymentMonth(e.target.value)}
+                      className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      Sabit Taksit Tutarı (Opsiyonel)
+                    </label>
+                    <MoneyInput
+                      value={rawCustomMonthly}
+                      onChange={setRawCustomMonthly}
+                      placeholder="Oto hesapla"
+                      suffix="₺"
+                    />
+                  </div>
                 </div>
               </>
             )}

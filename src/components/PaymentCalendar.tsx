@@ -76,13 +76,26 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
       });
     }
 
+    const viewMonthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+
     for (const inst of state.installments) {
       if (!inst.active) continue;
       const rem = installmentRemainingMonths(inst);
-      // For future months (monthOffset > 0), only show loans that haven't finished yet
       if (inst.loanType !== 'kmh') {
         if (rem <= 0) continue;
-        if (monthOffset > 0 && monthOffset > rem) continue;
+        if (inst.firstPaymentMonth && viewMonthKey < inst.firstPaymentMonth) continue;
+        if (monthOffset < 0 && inst.startDate && viewMonthKey < inst.startDate.slice(0, 7)) {
+          continue;
+        }
+        if (monthOffset > 0) {
+          if (inst.firstPaymentMonth) {
+            const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
+            const activeIdx = (year - fy) * 12 + (month - (fm - 1));
+            if (activeIdx >= rem) continue;
+          } else if (monthOffset >= rem) {
+            continue;
+          }
+        }
       }
       const day = inst.paymentDay ?? (parseInt(inst.startDate.slice(8, 10), 10) || 15);
       pushItem(day, {

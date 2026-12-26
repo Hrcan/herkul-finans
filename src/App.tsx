@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CreditCard,
   Eye,
@@ -8,12 +8,13 @@ import {
   Moon,
   Receipt,
   Repeat,
+  RotateCcw,
   Settings,
   Sun,
 } from 'lucide-react';
 import { FinanceState, Installment, Subscription, Transaction } from './types/finance';
 import { loadState, saveState, stripSampleData } from './utils/storage';
-import { setPrivacyMasking } from './utils/finance';
+import { getUpcomingRemindersSummary, setPrivacyMasking } from './utils/finance';
 import { HerkulLogo } from './components/HerkulLogo';
 import { DashboardTab } from './components/DashboardTab';
 import { TransactionsTab } from './components/TransactionsTab';
@@ -30,9 +31,14 @@ type TabKey =
   | 'installments'
   | 'settings';
 
+type TxSubTab = 'main' | 'cc' | 'platforms' | 'transfers';
+type ForecastMode = 'future' | 'past';
+
 interface AndroidThemeWindow extends Window {
   HerkulAndroid?: {
     setThemeColors?: (bgHex: string, isLight: boolean) => void;
+    schedulePaymentReminders?: (enabled: boolean, hour: number, title: string, body: string) => void;
+    sendTestNotification?: (title: string, body: string) => void;
   };
   __herkulOnBackPressed?: () => boolean;
 }
@@ -41,7 +47,39 @@ export default function App() {
   const [state, setState] = useState<FinanceState>(() => loadState());
   const [activeTab, setActiveTabState] = useState<TabKey>('dashboard');
   const [tabHistory, setTabHistory] = useState<TabKey[]>([]);
+  const [txSubTab, setTxSubTab] = useState<TxSubTab>('main');
+  const [forecastMode, setForecastMode] = useState<ForecastMode>('future');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const [undoToast, setUndoToast] = useState<{ label: string; prev: FinanceState } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+
+  const triggerUndoToast = (label: string, prev: FinanceState) => {
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    setUndoToast({ label, prev });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoToast(null);
+      undoTimerRef.current = null;
+    }, 5000);
+  };
+
+  const handleUndo = () => {
+    if (!undoToast) return;
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setState(undoToast.prev);
+    setUndoToast(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    };
+  }, []);
 
   const setActiveTab = (next: TabKey) => {
     if (next === activeTab) return;
@@ -52,11 +90,21 @@ export default function App() {
   useEffect(() => {
     const win = window as AndroidThemeWindow;
     win.__herkulOnBackPressed = () => {
-      // If a BottomSheet / dialog modal is open, trigger Escape to close it
+      // 1. If a BottomSheet / dialog modal is open, trigger Escape to close it
       if (document.querySelector('[role="dialog"]')) {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
         return true;
       }
+      // 2. Step back inside sub-tabs before popping main tab
+      if (activeTab === 'transactions' && txSubTab !== 'main') {
+        setTxSubTab('main');
+        return true;
+      }
+      if (activeTab === 'forecast' && forecastMode !== 'future') {
+        setForecastMode('future');
+        return true;
+      }
+      // 3. Pop main tab history
       if (tabHistory.length > 0) {
         const prev = tabHistory[tabHistory.length - 1];
         setTabHistory((h) => h.slice(0, -1));
@@ -72,13 +120,24 @@ export default function App() {
     return () => {
       delete win.__herkulOnBackPressed;
     };
-  }, [activeTab, tabHistory]);
+  }, [activeTab, tabHistory, txSubTab, forecastMode]);
 
   const privacyMode = Boolean(state.settings.privacyMode);
   setPrivacyMasking(privacyMode);
 
   useEffect(() => {
     saveState(state);
+    const win = window as AndroidThemeWindow;
+    if (win.HerkulAndroid?.schedulePaymentReminders) {
+      const rem = state.settings.reminders ?? { enabled: true, daysBefore: 1, hour: 9 };
+      const summary = getUpcomingRemindersSummary(state);
+      win.HerkulAndroid.schedulePaymentReminders(
+        rem.enabled,
+        rem.hour,
+        summary.title,
+        summary.body
+      );
+    }
   }, [state]);
 
   useEffect(() => {
@@ -164,6 +223,9 @@ export default function App() {
   };
 
   const deleteTransaction = (id: string) => {
+    const target = state.transactions.find((t) => t.id === id);
+    if (!target) return;
+    triggerUndoToast(`"${target.title}" silindi`, state);
     setState((prev) => ({
       ...prev,
       transactions: prev.transactions.filter((t) => t.id !== id),
@@ -194,6 +256,9 @@ export default function App() {
   };
 
   const deleteSubscription = (id: string) => {
+    const target = state.subscriptions.find((s) => s.id === id);
+    if (!target) return;
+    triggerUndoToast(`"${target.name}" silindi`, state);
     setState((prev) => ({
       ...prev,
       subscriptions: prev.subscriptions.filter((s) => s.id !== id),
@@ -224,6 +289,9 @@ export default function App() {
   };
 
   const deleteInstallment = (id: string) => {
+    const target = state.installments.find((i) => i.id === id);
+    if (!target) return;
+    triggerUndoToast(`"${target.title}" silindi`, state);
     setState((prev) => ({
       ...prev,
       installments: prev.installments.filter((i) => i.id !== id),
@@ -256,7 +324,7 @@ export default function App() {
               Herkül Finans
             </p>
             <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              v2.2.0 • {state.settings.deviceName}
+              v2.3.0 • {state.settings.deviceName}
             </p>
           </div>
         </div>
@@ -324,7 +392,7 @@ export default function App() {
                     Herkül Finans
                   </span>
                   <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v2.2.0
+                    v2.3.0
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -371,12 +439,21 @@ export default function App() {
               onClearSampleData={clearSampleData}
             />
           )}
-          {activeTab === 'forecast' && <ForecastTab state={state} />}
+          {activeTab === 'forecast' && (
+            <ForecastTab
+              state={state}
+              mode={forecastMode}
+              onModeChange={setForecastMode}
+            />
+          )}
           {activeTab === 'transactions' && (
             <TransactionsTab
               transactions={state.transactions}
               internalTransfers={state.internalTransfers}
               creditCardExpenses={state.creditCardExpenses}
+              customCategories={state.settings.customCategories}
+              subTab={txSubTab}
+              onSubTabChange={setTxSubTab}
               onAdd={addTransaction}
               onUpdate={updateTransaction}
               onDelete={deleteTransaction}
@@ -405,6 +482,24 @@ export default function App() {
             <SettingsTab state={state} onUpdateState={setState} />
           )}
         </main>
+
+        {/* Floating 5-second Undo Toast */}
+        {undoToast && (
+          <div
+            role="status"
+            className="fixed bottom-20 md:bottom-6 inset-x-4 md:left-auto md:right-6 md:w-96 z-40 flex items-center justify-between gap-3 rounded-2xl bg-slate-900 dark:bg-slate-800 text-white border border-white/15 px-4 py-3 shadow-2xl"
+          >
+            <span className="text-xs font-semibold truncate">{undoToast.label}</span>
+            <button
+              type="button"
+              onClick={handleUndo}
+              className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3 py-1.5 text-xs font-extrabold transition-colors"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Geri Al
+            </button>
+          </div>
+        )}
 
         {/* Floating Glass Pill Bottom Navigation (auto-hides when keyboard opens) */}
         {!keyboardOpen && (
@@ -435,3 +530,4 @@ export default function App() {
     </div>
   );
 }
+

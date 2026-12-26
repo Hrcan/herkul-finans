@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -12,13 +12,14 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { CATEGORY_EMOJI, FinanceState } from '../types/finance';
+import { FinanceState } from '../types/finance';
 import {
   cycleLabel,
   daysUntilBillingDay,
   formatCurrency,
   frequencyLabel,
   generateForecast,
+  getCategoryEmoji,
   getCurrentMonthKey,
   getMonthlySummary,
   getTransactionFrequency,
@@ -40,8 +41,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   onClearSampleData,
 }) => {
   const monthKey = getCurrentMonthKey();
-  const summary = getMonthlySummary(state, monthKey);
-  const forecast12 = generateForecast(state, 12);
+  const summary = useMemo(() => getMonthlySummary(state, monthKey), [state, monthKey]);
+  const forecast12 = useMemo(() => generateForecast(state, 12), [state]);
   const isPositive = summary.netBalance >= 0;
 
   const hasSampleData = hasSampleRecords(state);
@@ -488,7 +489,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white dark:bg-slate-800 text-base shadow-sm">
-                      {CATEGORY_EMOJI[tx.category] || '💳'}
+                      {getCategoryEmoji(tx.category, state.settings.customCategories)}
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">

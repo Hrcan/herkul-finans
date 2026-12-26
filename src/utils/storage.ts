@@ -162,6 +162,8 @@ export function createEmptyState(deviceName = 'Cihazım'): FinanceState {
         EUR: DEFAULT_EUR_RATE,
         updatedAt: '2026-12-26',
       },
+      customCategories: [],
+      reminders: { enabled: true, daysBefore: 1, hour: 9 },
     },
     transactions: [],
     subscriptions: [],
@@ -184,6 +186,7 @@ export function loadState(): FinanceState {
     const rawUsd = parsed.settings?.rates?.USD;
     const rawEur = parsed.settings?.rates?.EUR;
     const isLegacyUntouchedRates = rawUsd === 36.5 && rawEur === 39.2;
+    const rawReminders = parsed.settings?.reminders;
     return {
       schemaVersion: parsed.schemaVersion ?? 2,
       transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
@@ -196,6 +199,20 @@ export function loadState(): FinanceState {
         theme: parsed.settings?.theme || 'dark',
         privacyMode: Boolean(parsed.settings?.privacyMode),
         lastBackupAt: parsed.settings?.lastBackupAt,
+        customCategories: Array.isArray(parsed.settings?.customCategories)
+          ? parsed.settings!.customCategories
+          : [],
+        reminders: {
+          enabled: rawReminders?.enabled ?? true,
+          daysBefore:
+            typeof rawReminders?.daysBefore === 'number' && rawReminders.daysBefore >= 0
+              ? rawReminders.daysBefore
+              : 1,
+          hour:
+            typeof rawReminders?.hour === 'number' && rawReminders.hour >= 0 && rawReminders.hour <= 23
+              ? rawReminders.hour
+              : 9,
+        },
         rates: {
           USD: isLegacyUntouchedRates ? DEFAULT_USD_RATE : (rawUsd ?? DEFAULT_USD_RATE),
           EUR: isLegacyUntouchedRates ? DEFAULT_EUR_RATE : (rawEur ?? DEFAULT_EUR_RATE),

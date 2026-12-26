@@ -1,7 +1,7 @@
 {
   "name": "herkul-finans",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Herkül Finans — Telefon ve tablet için yerel-öncelikli kişisel finans, abonelik, taksit ve gelecek projeksiyonu uygulaması",
   "type": "module",
   "scripts": {
@@ -19,7 +19,8 @@
     "@capacitor/status-bar": "^6.0.2",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.2.0",

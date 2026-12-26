@@ -27,13 +27,23 @@ export function formatDisplayNumber(raw: string): string {
  * Parses user-typed Turkish formatted text ("100.000,50") back to canonical numeric string ("100000.50").
  */
 export function parseDisplayNumber(input: string): string {
-  // Replace comma with decimal marker, strip thousand dots
-  const hasComma = input.includes(',');
-  if (hasComma) {
+  // If comma is present, always treat comma as Turkish decimal separator and dots as thousand separators
+  if (input.includes(',')) {
     const [intRaw, ...rest] = input.split(',');
     const intDigits = intRaw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
     const decDigits = rest.join('').replace(/\D/g, '').slice(0, 2);
     return `${intDigits || '0'}.${decDigits}`;
+  }
+  // If a single dot is present (e.g. Android decimal keypad emits "." instead of ","),
+  // treat it as decimal when it ends with "." or has 1-2 digits after it (125.50 -> 125.50),
+  // while preserving 3-digit Turkish thousand grouping (100.000 -> 100000).
+  const dots = (input.match(/\./g) || []).length;
+  if (dots === 1) {
+    const [intRaw, decRaw] = input.split('.');
+    if (decRaw.length <= 2 && /^\d*$/.test(decRaw)) {
+      const intDigits = intRaw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      return `${intDigits || '0'}.${decRaw}`;
+    }
   }
   const digits = input.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
   return digits;

@@ -19,6 +19,8 @@ import { PastHistoryView } from './PastHistoryView';
 
 interface ForecastTabProps {
   state: FinanceState;
+  mode?: 'future' | 'past';
+  onModeChange?: (mode: 'future' | 'past') => void;
 }
 
 function shortTRY(val: number): string {
@@ -29,8 +31,17 @@ function shortTRY(val: number): string {
   return `${sign}${Math.round(abs)}`;
 }
 
-export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
-  const [mode, setMode] = useState<'future' | 'past'>('future');
+export const ForecastTab: React.FC<ForecastTabProps> = ({
+  state,
+  mode: controlledMode,
+  onModeChange,
+}) => {
+  const [internalMode, setInternalMode] = useState<'future' | 'past'>('future');
+  const mode = controlledMode ?? internalMode;
+  const setMode = (next: 'future' | 'past') => {
+    if (onModeChange) onModeChange(next);
+    else setInternalMode(next);
+  };
   const [horizon, setHorizon] = useState<3 | 6 | 12>(12);
   const [extraIncome, setExtraIncome] = useState(0);
   const [extraExpense, setExtraExpense] = useState(0);

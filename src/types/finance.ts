@@ -47,6 +47,8 @@ export interface Installment {
   kmhLimit?: number; // Optional overdraft limit for 'kmh'
   startDate: string; // YYYY-MM-DD
   paymentDay?: number; // 1..31
+  firstPaymentMonth?: string; // Optional YYYY-MM for delayed first installment
+  customMonthlyPayment?: number; // Optional fixed installment payment override
   category: string;
   active: boolean;
 }
@@ -57,12 +59,26 @@ export interface ExchangeRates {
   updatedAt: string;
 }
 
+export interface CustomCategory {
+  name: string;
+  emoji: string;
+  type: TransactionType;
+}
+
+export interface ReminderSettings {
+  enabled: boolean;
+  daysBefore: number;
+  hour: number;
+}
+
 export interface AppSettings {
   deviceName: string;
   theme: ThemeMode;
   rates: ExchangeRates;
   privacyMode?: boolean;
   lastBackupAt?: string;
+  customCategories?: CustomCategory[];
+  reminders?: ReminderSettings;
 }
 
 export interface InternalTransfer {

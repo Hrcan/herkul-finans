@@ -47,7 +47,7 @@ echo "==> Compiling Java sources..."
 javac -source 11 -target 11 \
   -classpath "${PLATFORM_JAR}" \
   -d "${BUILD_DIR}/classes" \
-  "${ROOT_DIR}/android-native/src/com/herkulfinans/app/MainActivity.java" \
+  $(find "${ROOT_DIR}/android-native/src" -name "*.java") \
   $(find "${BUILD_DIR}/gen" -name "*.java")
 
 echo "==> Converting bytecode to DEX with d8..."

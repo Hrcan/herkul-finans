@@ -8,8 +8,8 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { CATEGORY_EMOJI, FinanceState } from '../types/finance';
-import { formatCurrency, generatePastHistory } from '../utils/finance';
+import { FinanceState } from '../types/finance';
+import { formatCurrency, generatePastHistory, getCategoryEmoji } from '../utils/finance';
 
 interface PastHistoryViewProps {
   state: FinanceState;
@@ -230,7 +230,8 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
                             className="flex items-center justify-between text-xs gap-2"
                           >
                             <span className="text-slate-700 dark:text-slate-200 truncate">
-                              {CATEGORY_EMOJI[c.category] || '📦'} {c.category}
+                              {getCategoryEmoji(c.category, state.settings.customCategories)}{' '}
+                              {c.category}
                             </span>
                             <span className="font-bold tabular-nums text-rose-600 dark:text-rose-400 shrink-0">
                               -{formatCurrency(c.amount)}

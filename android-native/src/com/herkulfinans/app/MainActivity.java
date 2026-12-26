@@ -1,9 +1,15 @@
 package com.herkulfinans.app;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -27,11 +33,14 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Calendar;
 
 public class MainActivity extends Activity {
     private static final String VIRTUAL_HOST = "app.herkulfinans.local";
     private static final String START_URL = "https://" + VIRTUAL_HOST + "/index.html";
     private static final int FILE_CHOOSER_REQ = 1001;
+    private static final int NOTIF_PERM_REQ = 1002;
+    private static final int REMINDER_ALARM_REQ = 2001;
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
@@ -39,6 +48,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        PaymentReminderReceiver.ensureChannel(this);
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIF_PERM_REQ);
+            }
+        }
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#070B14"));
@@ -52,6 +69,7 @@ public class MainActivity extends Activity {
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setTextZoom(100);
 
         webView.addJavascriptInterface(new AndroidBridge(), "HerkulAndroid");
 
@@ -111,7 +129,7 @@ public class MainActivity extends Activity {
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("*/*");
                 try {
-                    startActivityForResult(Intent.createChooser(intent, "Yedek Dosyası Seç"), FILE_CHOOSER_REQ);
+                    startActivityForResult(Intent.createChooser(intent, "Dosya Seç"), FILE_CHOOSER_REQ);
                     return true;
                 } catch (Exception e) {
                     MainActivity.this.filePathCallback = null;
@@ -254,11 +272,89 @@ public class MainActivity extends Activity {
                         } else {
                             flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
                         }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            if (isLight) {
+                                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                            } else {
+                                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                            }
+                        }
                         window.getDecorView().setSystemUiVisibility(flags);
                     }
                 } catch (Exception ignored) {
                 }
             });
         }
+
+        @JavascriptInterface
+        public void schedulePaymentReminders(boolean enabled, int hour, String title, String body) {
+            try {
+                SharedPreferences prefs = getSharedPreferences(
+                        PaymentReminderReceiver.PREFS_NAME,
+                        Context.MODE_PRIVATE
+                );
+                int safeHour = Math.max(0, Math.min(23, hour));
+                prefs.edit()
+                        .putBoolean(PaymentReminderReceiver.KEY_ENABLED, enabled)
+                        .putInt(PaymentReminderReceiver.KEY_HOUR, safeHour)
+                        .putString(PaymentReminderReceiver.KEY_TITLE, title)
+                        .putString(PaymentReminderReceiver.KEY_BODY, body)
+                        .apply();
+
+                AlarmManager alarmManager = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                if (alarmManager == null) return;
+
+                Intent intent = new Intent(MainActivity.this, PaymentReminderReceiver.class);
+                int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    piFlags |= PendingIntent.FLAG_IMMUTABLE;
+                }
+                PendingIntent pi = PendingIntent.getBroadcast(
+                        MainActivity.this,
+                        REMINDER_ALARM_REQ,
+                        intent,
+                        piFlags
+                );
+
+                alarmManager.cancel(pi);
+                if (!enabled) return;
+
+                Calendar cal = Calendar.getInstance();
+                cal.set(Calendar.HOUR_OF_DAY, safeHour);
+                cal.set(Calendar.MINUTE, 0);
+                cal.set(Calendar.SECOND, 0);
+                cal.set(Calendar.MILLISECOND, 0);
+                if (cal.getTimeInMillis() <= System.currentTimeMillis()) {
+                    cal.add(Calendar.DAY_OF_YEAR, 1);
+                }
+
+                alarmManager.setInexactRepeating(
+                        AlarmManager.RTC_WAKEUP,
+                        cal.getTimeInMillis(),
+                        AlarmManager.INTERVAL_DAY,
+                        pi
+                );
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public void sendTestNotification(String title, String body) {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33
+                        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIF_PERM_REQ);
+                    Toast.makeText(
+                            MainActivity.this,
+                            "Lütfen bildirim iznini onaylayıp tekrar deneyin",
+                            Toast.LENGTH_SHORT
+                    ).show();
+                    return;
+                }
+                PaymentReminderReceiver.showNotification(MainActivity.this, title, body, 2002);
+            });
+        }
     }
 }
+

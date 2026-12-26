@@ -1,11 +1,16 @@
 import {
+  CATEGORY_EMOJI,
   Currency,
+  CustomCategory,
   ExchangeRates,
+  EXPENSE_CATEGORIES,
   FinanceState,
+  INCOME_CATEGORIES,
   Installment,
   Subscription,
   Transaction,
   TransactionFrequency,
+  TransactionType,
 } from '../types/finance';
 
 export function toTRY(amount: number, currency: Currency, rates: ExchangeRates): number {
@@ -81,6 +86,9 @@ export function effectiveMonthlyRate(inst: Pick<Installment, 'interestRate' | 'i
 }
 
 export function installmentMonthlyPayment(inst: Installment): number {
+  if (inst.customMonthlyPayment && inst.customMonthlyPayment > 0) {
+    return inst.customMonthlyPayment;
+  }
   if (inst.loanType === 'kmh') {
     // Revolving overdraft: monthly outflow is the monthly interest + tax burden
     const r = effectiveMonthlyRate(inst);
@@ -160,6 +168,21 @@ export function getCurrentMonthKey(): string {
   return `${y}-${m}`;
 }
 
+export function isLoanOrKmhDuplicateTx(t: Transaction): boolean {
+  const titleUp = t.title.toLocaleUpperCase('tr-TR');
+  return (
+    (t.category === 'Kredi / Banka' &&
+      (titleUp.includes('TAKSİT') ||
+        titleUp.includes('TAKSIT') ||
+        titleUp.includes('KREDİ') ||
+        titleUp.includes('KREDI') ||
+        titleUp.includes('KMH') ||
+        titleUp.includes('EK HESAP'))) ||
+    (t.category === 'Kredi Kartı / Yapılandırma' &&
+      (titleUp.includes('KREDİ KARTI') || titleUp.includes('YAPILANDIRMA')))
+  );
+}
+
 export function getMonthlySummary(state: FinanceState, monthKey: string) {
   let recurringIncome = 0;
   let oneTimeIncome = 0;
@@ -177,19 +200,7 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
         oneTimeIncome += t.amount;
       } else {
         // Avoid double-counting current month's already-paid loan/KMH/restructured KK bank rows on top of installmentsMonthly
-        const titleUp = t.title.toLocaleUpperCase('tr-TR');
-        const isLoanOrKmhPayment =
-          hasActiveInstallments &&
-          ((t.category === 'Kredi / Banka' &&
-            (titleUp.includes('TAKSİT') ||
-              titleUp.includes('TAKSIT') ||
-              titleUp.includes('KREDİ') ||
-              titleUp.includes('KREDI') ||
-              titleUp.includes('KMH') ||
-              titleUp.includes('EK HESAP'))) ||
-            (t.category === 'Kredi Kartı / Yapılandırma' &&
-              (titleUp.includes('KREDİ KARTI') || titleUp.includes('YAPILANDIRMA'))));
-        if (!isLoanOrKmhPayment) {
+        if (!(hasActiveInstallments && isLoanOrKmhDuplicateTx(t))) {
           oneTimeExpenses += t.amount;
         }
       }
@@ -377,6 +388,7 @@ export function generateForecast(
 
   const now = new Date();
   const startOffset = now.getDate() >= 20 ? 1 : 0;
+  const hasActiveInstallments = state.installments.some((i) => i.active);
   const months: ForecastMonth[] = [];
   let cumulative = 0;
 
@@ -384,6 +396,7 @@ export function generateForecast(
     const d = new Date(now.getFullYear(), now.getMonth() + startOffset + i, 1);
     const y = d.getFullYear();
     const m = d.getMonth();
+    const monthKey = `${y}-${String(m + 1).padStart(2, '0')}`;
     const label = `${MONTH_NAMES_TR[m]} ${String(y).slice(-2)}`;
 
     let monthIncome = extraMonthlyIncome;
@@ -391,8 +404,20 @@ export function generateForecast(
 
     for (const tx of state.transactions) {
       if (occursInMonth(tx, y, m)) {
-        if (tx.type === 'income') monthIncome += tx.amount;
-        else monthExpense += tx.amount;
+        if (tx.type === 'income') {
+          monthIncome += tx.amount;
+        } else {
+          if (
+            i === 0 &&
+            startOffset === 0 &&
+            getTransactionFrequency(tx) === 'once' &&
+            hasActiveInstallments &&
+            isLoanOrKmhDuplicateTx(tx)
+          ) {
+            continue;
+          }
+          monthExpense += tx.amount;
+        }
       }
     }
 
@@ -402,7 +427,22 @@ export function generateForecast(
     for (const inst of state.installments) {
       if (!inst.active) continue;
       const rem = installmentRemainingMonths(inst);
-      if (i < rem) {
+      if (inst.loanType === 'kmh') {
+        instPayment += installmentMonthlyPayment(inst);
+        continue;
+      }
+      if (rem <= 0) continue;
+      if (inst.firstPaymentMonth) {
+        if (monthKey < inst.firstPaymentMonth) continue;
+        const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
+        const activeIdx = (y - fy) * 12 + (m - (fm - 1));
+        if (activeIdx >= 0 && activeIdx < rem) {
+          instPayment += installmentMonthlyPayment(inst);
+          if (activeIdx === rem - 1) {
+            finishingInstallments.push(inst.title);
+          }
+        }
+      } else if (i < rem) {
         instPayment += installmentMonthlyPayment(inst);
         if (i === rem - 1) {
           finishingInstallments.push(inst.title);
@@ -619,3 +659,125 @@ export function detectPlatformName(title: string): string | null {
   if (u.includes('TINDER') || u.includes('BUMBLE')) return 'Flört Uygulamaları';
   return null;
 }
+
+export function getAllCategories(
+  type: TransactionType,
+  customCategories?: CustomCategory[]
+): string[] {
+  const base = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const extras = (customCategories ?? [])
+    .filter((c) => c.type === type && c.name.trim().length > 0)
+    .map((c) => c.name.trim());
+  const seen = new Set(base);
+  const merged = [...base];
+  for (const name of extras) {
+    if (!seen.has(name)) {
+      seen.add(name);
+      merged.push(name);
+    }
+  }
+  return merged;
+}
+
+export function getCategoryEmoji(
+  category: string,
+  customCategories?: CustomCategory[]
+): string {
+  const custom = (customCategories ?? []).find((c) => c.name === category);
+  if (custom?.emoji) return custom.emoji;
+  return CATEGORY_EMOJI[category] || '📦';
+}
+
+export interface UpcomingReminderSummary {
+  count: number;
+  totalAmount: number;
+  title: string;
+  body: string;
+  items: { label: string; amount: number; daysUntil: number }[];
+}
+
+export function getUpcomingRemindersSummary(
+  state: FinanceState
+): UpcomingReminderSummary {
+  const daysBefore = state.settings.reminders?.daysBefore ?? 1;
+  const windowDays = Math.max(0, daysBefore);
+  const items: { label: string; amount: number; daysUntil: number }[] = [];
+
+  for (const sub of state.subscriptions) {
+    if (!sub.active) continue;
+    const d = daysUntilBillingDay(sub.billingDay);
+    if (d <= windowDays) {
+      items.push({
+        label: sub.name,
+        amount: subscriptionMonthlyTRY(sub, state.settings.rates),
+        daysUntil: d,
+      });
+    }
+  }
+
+  const currentMonthKey = getCurrentMonthKey();
+  for (const inst of state.installments) {
+    if (!inst.active || inst.loanType === 'kmh') continue;
+    if (installmentRemainingMonths(inst) <= 0) continue;
+    if (inst.firstPaymentMonth && currentMonthKey < inst.firstPaymentMonth) continue;
+    const payDay = inst.paymentDay ?? (parseInt(inst.startDate.slice(8, 10), 10) || 15);
+    const d = daysUntilBillingDay(payDay);
+    if (d <= windowDays) {
+      items.push({
+        label: inst.title,
+        amount: installmentMonthlyPayment(inst),
+        daysUntil: d,
+      });
+    }
+  }
+
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  for (const tx of state.transactions) {
+    if (tx.type !== 'expense') continue;
+    const freq = getTransactionFrequency(tx);
+    if (freq === 'once') continue;
+    if (!occursInMonth(tx, y, m)) continue;
+    const day = parseInt(tx.date.slice(8, 10), 10) || 1;
+    const d = daysUntilBillingDay(day);
+    if (d <= windowDays) {
+      items.push({
+        label: tx.title,
+        amount: tx.amount,
+        daysUntil: d,
+      });
+    }
+  }
+
+  items.sort((a, b) => a.daysUntil - b.daysUntil || b.amount - a.amount);
+  const totalAmount = items.reduce((s, x) => s + x.amount, 0);
+
+  if (items.length === 0) {
+    return {
+      count: 0,
+      totalAmount: 0,
+      title: 'Herkül Finans — Ödeme Hatırlatıcısı',
+      body:
+        windowDays === 0
+          ? 'Bugün vadesi gelen ödeme bulunmuyor.'
+          : `Önümüzdeki ${windowDays} gün içinde vadesi gelen ödeme bulunmuyor.`,
+      items: [],
+    };
+  }
+
+  const topNames = items
+    .slice(0, 3)
+    .map((x) => `${x.label} (${formatCurrency(x.amount)})`)
+    .join(', ');
+  const extra = items.length > 3 ? ` ve +${items.length - 3} ödeme` : '';
+
+  return {
+    count: items.length,
+    totalAmount,
+    title: `${items.length} yaklaşan ödeme • ${formatCurrency(totalAmount)}`,
+    body: `${topNames}${extra}`,
+    items,
+  };
+}
+

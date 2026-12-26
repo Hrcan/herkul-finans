@@ -14,21 +14,30 @@ const MAX_LOGS = 300;
 
 let listeners: Array<() => void> = [];
 let globalInitialized = false;
+let cachedLogs: LogEntry[] | null = null;
 
 export function loadLogs(): LogEntry[] {
+  if (cachedLogs !== null) return cachedLogs;
   try {
     const raw = localStorage.getItem(LOG_STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) {
+      cachedLogs = [];
+      return cachedLogs;
+    }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    cachedLogs = Array.isArray(parsed) ? parsed : [];
+    return cachedLogs;
   } catch {
-    return [];
+    cachedLogs = [];
+    return cachedLogs;
   }
 }
 
 function saveLogs(entries: LogEntry[]): void {
+  const sliced = entries.slice(0, MAX_LOGS);
+  cachedLogs = sliced;
   try {
-    localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(entries.slice(0, MAX_LOGS)));
+    localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(sliced));
   } catch {
     // Ignore quota errors inside logger
   }
@@ -68,7 +77,7 @@ export function subscribeLogs(fn: () => void): () => void {
 export function formatLogsAsText(entries: LogEntry[], deviceName = 'Cihazım'): string {
   const header = [
     '========================================',
-    'Herkül Finans v2.2.0 — Uygulama Logları',
+    'Herkül Finans v2.3.0 — Uygulama Logları',
     `Cihaz: ${deviceName}`,
     `Oluşturulma: ${new Date().toLocaleString('tr-TR')}`,
     `Toplam Kayıt: ${entries.length}`,
@@ -86,7 +95,7 @@ export function formatLogsAsText(entries: LogEntry[], deviceName = 'Cihazım'): 
   return header + lines.join('\n');
 }
 
-export function initGlobalErrorLogging(version = '2.2.0'): void {
+export function initGlobalErrorLogging(version = '2.3.0'): void {
   if (globalInitialized || typeof window === 'undefined') return;
   globalInitialized = true;
 
