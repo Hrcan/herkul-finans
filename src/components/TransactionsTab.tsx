@@ -291,7 +291,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       .filter((t) => {
         if (selectedMonth === 'ALL') return true;
         const freq = getTransactionFrequency(t);
-        return freq !== 'once' || getMonthKey(t.date) === selectedMonth;
+        const txMonth = getMonthKey(t.date);
+        return freq === 'once' ? txMonth === selectedMonth : txMonth <= selectedMonth;
       })
       .filter((t) => {
         if (!q) return true;

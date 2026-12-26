@@ -363,7 +363,7 @@ export default function App() {
               Herkül Finans
             </p>
             <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              v2.4.0 • {state.settings.deviceName}
+              v2.5.0 • {state.settings.deviceName}
             </p>
           </div>
         </div>
@@ -431,7 +431,7 @@ export default function App() {
                     Herkül Finans
                   </span>
                   <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v2.4.0
+                    v2.5.0
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">

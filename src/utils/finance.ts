@@ -576,9 +576,14 @@ export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[]
 export interface PastMonthSummary {
   monthKey: string;
   label: string;
+  openingCarryOver: number;
+  closingCarryOver: number;
   income: number;
   expense: number;
   net: number;
+  loanPayments: number;
+  ccPayments: number;
+  internalTransferVolume: number;
   txCount: number;
   topCategories: { category: string; amount: number }[];
 }
@@ -588,6 +593,7 @@ export interface PastHistoryResult {
   totalIncome: number;
   totalExpense: number;
   totalNet: number;
+  totalInternalTransferVolume: number;
   avgMonthlyIncome: number;
   avgMonthlyExpense: number;
 }
@@ -596,6 +602,7 @@ export function generatePastHistory(state: FinanceState, monthsBack = 12): PastH
   const now = new Date();
   const months: PastMonthSummary[] = [];
   const excludedGroupIds = getExcludedGroupIds(state);
+  let runningCarryOver = 0;
 
   for (let offset = monthsBack - 1; offset >= 0; offset--) {
     const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
@@ -606,6 +613,8 @@ export function generatePastHistory(state: FinanceState, monthsBack = 12): PastH
 
     let income = 0;
     let expense = 0;
+    let loanPayments = 0;
+    let ccPayments = 0;
     let txCount = 0;
     const catMap = new Map<string, number>();
 
@@ -617,21 +626,40 @@ export function generatePastHistory(state: FinanceState, monthsBack = 12): PastH
         income += tx.amount;
       } else {
         expense += tx.amount;
+        if (tx.category === 'Kredi / Banka') loanPayments += tx.amount;
+        if (tx.category === 'Kredi Kartı / Yapılandırma') ccPayments += tx.amount;
         catMap.set(tx.category, (catMap.get(tx.category) ?? 0) + tx.amount);
       }
     }
 
+    let internalTransferVolume = 0;
+    for (const tr of state.internalTransfers ?? []) {
+      if (tr.date && getMonthKey(tr.date) === monthKey) {
+        internalTransferVolume += tr.amount;
+      }
+    }
+
+    const net = income - expense;
+    const openingCarryOver = runningCarryOver;
+    const closingCarryOver = openingCarryOver + net;
+    runningCarryOver = closingCarryOver;
+
     const topCategories = Array.from(catMap.entries())
       .map(([category, amount]) => ({ category, amount }))
       .sort((a, b) => b.amount - a.amount)
-      .slice(0, 5);
+      .slice(0, 6);
 
     months.push({
       monthKey,
       label,
+      openingCarryOver,
+      closingCarryOver,
       income,
       expense,
-      net: income - expense,
+      net,
+      loanPayments,
+      ccPayments,
+      internalTransferVolume,
       txCount,
       topCategories,
     });
@@ -640,6 +668,7 @@ export function generatePastHistory(state: FinanceState, monthsBack = 12): PastH
   const totalIncome = months.reduce((s, m) => s + m.income, 0);
   const totalExpense = months.reduce((s, m) => s + m.expense, 0);
   const totalNet = totalIncome - totalExpense;
+  const totalInternalTransferVolume = months.reduce((s, m) => s + m.internalTransferVolume, 0);
   const activeCount = Math.max(1, months.filter((m) => m.txCount > 0).length);
 
   return {
@@ -647,6 +676,7 @@ export function generatePastHistory(state: FinanceState, monthsBack = 12): PastH
     totalIncome,
     totalExpense,
     totalNet,
+    totalInternalTransferVolume,
     avgMonthlyIncome: totalIncome / activeCount,
     avgMonthlyExpense: totalExpense / activeCount,
   };
@@ -654,8 +684,12 @@ export function generatePastHistory(state: FinanceState, monthsBack = 12): PastH
 
 export function detectPlatformName(title: string): string | null {
   const u = title.toUpperCase();
+  if (u.includes('VOICEMAKER')) return 'Voicemaker Media';
   if (u.includes('LIVU')) return 'LivU';
+  if (u.includes('AMAR')) return 'Amar Chat';
   if (u.includes('TANGO')) return 'Tango Live';
+  if (u.includes('MOBILEALPHA')) return 'Google MobileAlphaLI';
+  if (u.includes('GOOGLE HONG')) return 'Google Hong';
   if (u.includes('GOOGLE FOUND')) return 'Google Found';
   if (u.includes('GOOGLE NETTH') || u.includes('GOOGLE NETSH')) return 'Google NetSh / Netth';
   if (u.includes('GOOGLE POLIC')) return 'Google Polic';
@@ -665,6 +699,8 @@ export function detectPlatformName(title: string): string | null {
   if (u.includes('GOOGLE INNOR') || u.includes('GOOGLE IMMOR')) return 'Google Immor / Innor';
   if (u.includes('GOOGLE CROWN')) return 'Google Crown';
   if (u.includes('GOOGLE RENT')) return 'Google Rent';
+  if (u.includes('GOOGLE INSTAGRAM')) return 'Google Instagram';
+  if (u.includes('GOOGLE BOO')) return 'Google Boo Dating';
   if (u.includes('GOOGLE TELEGRAM') || u.includes('TELEGRAM')) return 'Telegram';
   if (u.includes('GOOGLE YMXG')) return 'Google YMXG';
   if (u.includes('GOOGLE PLAY') || u.includes('GOOGLE UYGULAMA') || u.includes('GOOGLE COM C')) return 'Google Play / Uygulama';

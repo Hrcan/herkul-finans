@@ -46,8 +46,11 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
   const [selectedDay, setSelectedDay] = useState<number>(today);
   const effectiveSelectedDay = Math.min(daysInMonth, Math.max(1, selectedDay));
 
+  const MIN_OFFSET = -3;
+  const MAX_OFFSET = 18;
+
   const changeMonth = (delta: number) => {
-    setMonthOffset((prev) => prev + delta);
+    setMonthOffset((prev) => Math.max(MIN_OFFSET, Math.min(MAX_OFFSET, prev + delta)));
     setSelectedDay(1);
   };
 
@@ -65,21 +68,25 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
       map.set(clamped, arr);
     };
 
-    for (const sub of state.subscriptions) {
-      if (!sub.active) continue;
-      pushItem(sub.billingDay, {
-        id: `cal-sub-${sub.id}`,
-        title: sub.name,
-        amount: subscriptionMonthlyTRY(sub, state.settings.rates),
-        kind: 'sub',
-        day: sub.billingDay,
-      });
+    // Only project active subscriptions for current & future months (avoid ghost items in past months)
+    if (monthOffset >= 0) {
+      for (const sub of state.subscriptions) {
+        if (!sub.active) continue;
+        pushItem(sub.billingDay, {
+          id: `cal-sub-${sub.id}`,
+          title: sub.name,
+          amount: subscriptionMonthlyTRY(sub, state.settings.rates),
+          kind: 'sub',
+          day: sub.billingDay,
+        });
+      }
     }
 
     const viewMonthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
 
     for (const inst of state.installments) {
       if (!inst.active) continue;
+      if (inst.loanType === 'kmh' && monthOffset < 0) continue;
       const rem = installmentRemainingMonths(inst);
       if (inst.loanType !== 'kmh') {
         if (rem <= 0) continue;
@@ -111,7 +118,6 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
       if (tx.type !== 'expense') continue;
       const freq = getTransactionFrequency(tx);
       if (freq === 'once') {
-        // Show actual one-time bills/expenses for that month only if they are Faturalar
         if (tx.category !== 'Faturalar') continue;
         if (!occursInMonth(tx, year, month)) continue;
       } else {
@@ -176,11 +182,16 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
   return (
     <section className="glass-card rounded-3xl p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <CalendarDays className="h-4 w-4 text-emerald-500 shrink-0" />
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            Ödeme Takvimi
-          </h2>
+        <div>
+          <div className="flex items-center gap-2">
+            <CalendarDays className="h-4 w-4 text-emerald-500 shrink-0" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Planlı Ödeme Takvimi
+            </h2>
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            Sabit kredi, taksit, abonelik ve faturalar
+          </p>
         </div>
 
         {/* Month Switcher Controls */}
@@ -197,9 +208,10 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
           <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-white/[0.06] p-0.5">
             <button
               type="button"
+              disabled={monthOffset <= MIN_OFFSET}
               onClick={() => changeMonth(-1)}
               aria-label="Önceki ay"
-              className="rounded-lg p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/10 transition-colors"
+              className="rounded-lg p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/10 disabled:opacity-30 transition-colors"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -208,9 +220,10 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
             </span>
             <button
               type="button"
+              disabled={monthOffset >= MAX_OFFSET}
               onClick={() => changeMonth(1)}
               aria-label="Sonraki ay"
-              className="rounded-lg p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/10 transition-colors"
+              className="rounded-lg p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/10 disabled:opacity-30 transition-colors"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -221,11 +234,11 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
       {/* Summary Badge Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <span className="rounded-full bg-slate-100 dark:bg-white/[0.06] px-3 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 tabular-nums">
-          {MONTH_FULL_TR[month]} Toplamı: {formatCurrency(monthTotal)}
+          {MONTH_FULL_TR[month]} Planlı Toplam: {formatCurrency(monthTotal)}
         </span>
         {isCurrentMonth && (
           <span className="rounded-full bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
-            7 Günlük Ödeme: {formatCurrency(next7DaysTotal)}
+            7 Günlük Planlı: {formatCurrency(next7DaysTotal)}
           </span>
         )}
       </div>

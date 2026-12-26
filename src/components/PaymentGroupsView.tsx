@@ -43,7 +43,7 @@ export const PaymentGroupsView: React.FC<PaymentGroupsViewProps> = ({
   const [editingGroup, setEditingGroup] = useState<PaymentGroup | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [excludeFromBudget, setExcludeFromBudget] = useState(true);
+  const [excludeFromBudget, setExcludeFromBudget] = useState(false);
 
   // Link Transactions Picker Sheet
   const [pickerGroupId, setPickerGroupId] = useState<string | null>(null);
@@ -55,7 +55,7 @@ export const PaymentGroupsView: React.FC<PaymentGroupsViewProps> = ({
     setEditingGroup(null);
     setName('');
     setDescription('');
-    setExcludeFromBudget(true);
+    setExcludeFromBudget(false);
     setGroupSheetOpen(true);
   };
 

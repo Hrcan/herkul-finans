@@ -34,35 +34,44 @@ export const CreditCardDetailView: React.FC<{
 }> = ({ items, customCategories }) => {
   const [selectedCard, setSelectedCard] = useState<string>('ALL');
   const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
+  const [hideRestructuring, setHideRestructuring] = useState<boolean>(true);
   const [expandedCat, setExpandedCat] = useState<Record<string, boolean>>({});
   const [catLimits, setCatLimits] = useState<Record<string, number>>({});
 
+  const visibleBase = useMemo(
+    () =>
+      hideRestructuring
+        ? items.filter((it) => it.category !== 'Kredi Kartı / Yapılandırma')
+        : items,
+    [items, hideRestructuring]
+  );
+
   const cards = useMemo(() => {
     const map = new Map<string, { count: number; total: number }>();
-    for (const it of items) {
+    for (const it of visibleBase) {
       const prev = map.get(it.cardName) ?? { count: 0, total: 0 };
       prev.count += 1;
       prev.total += it.amount;
       map.set(it.cardName, prev);
     }
     return Array.from(map.entries()).sort((a, b) => b[1].total - a[1].total);
-  }, [items]);
+  }, [visibleBase]);
 
   const months = useMemo(() => {
     const set = new Set<string>();
-    for (const it of items) {
+    for (const it of visibleBase) {
       if (it.statementMonth) set.add(it.statementMonth);
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [items]);
+  }, [visibleBase]);
 
   const filtered = useMemo(
     () =>
-      items
+      visibleBase
         .filter((it) => (selectedCard === 'ALL' ? true : it.cardName === selectedCard))
         .filter((it) => (selectedMonth === 'ALL' ? true : it.statementMonth === selectedMonth))
         .sort((a, b) => b.date.localeCompare(a.date)),
-    [items, selectedCard, selectedMonth]
+    [visibleBase, selectedCard, selectedMonth]
   );
 
   const grouped = useMemo(() => {
@@ -92,7 +101,9 @@ export const CreditCardDetailView: React.FC<{
       <div className="glass-card rounded-3xl p-4 flex items-center justify-between gap-3">
         <div>
           <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            Seçili Kart Harcama & Taksit Toplamı
+            {hideRestructuring
+              ? 'Gerçek Kart Harcama Toplamı'
+              : 'Tüm Kart Harcama + Yapılandırma Satırları'}
           </p>
           <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
             {formatCurrency(totalSum)}
@@ -106,6 +117,23 @@ export const CreditCardDetailView: React.FC<{
         </div>
       </div>
 
+      {/* Toggle Restructuring Interest Lines */}
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setHideRestructuring((v) => !v)}
+          className={`rounded-full px-3.5 py-1.5 text-[11px] font-bold border transition-all ${
+            hideRestructuring
+              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
+              : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-white/10'
+          }`}
+        >
+          {hideRestructuring
+            ? '✓ Yapılandırma Faiz Satırları Gizli (Gerçek Harcamalar)'
+            : 'Yapılandırma Faiz Satırlarını Gizle'}
+        </button>
+      </div>
+
       {/* Card Filter Chips */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
         <button
@@ -117,7 +145,7 @@ export const CreditCardDetailView: React.FC<{
               : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-white/10'
           }`}
         >
-          Tüm Kartlar ({items.length})
+          Tüm Kartlar ({visibleBase.length})
         </button>
         {cards.map(([card, info]) => (
           <button

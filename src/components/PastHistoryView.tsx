@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowRightLeft,
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
   History,
+  Info,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
@@ -36,12 +38,22 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
 
   return (
     <div className="space-y-5">
+      <div className="flex items-center gap-2 rounded-2xl bg-sky-500/10 border border-sky-500/25 px-3.5 py-2.5 text-[11px] text-sky-700 dark:text-sky-300">
+        <Info className="h-3.5 w-3.5 shrink-0" />
+        <span>
+          <strong>Aylık Muhasebe Özeti (Mizan & Devir):</strong> Her ayın net farkı bir sonraki
+          aya <strong>Devir</strong> olarak taşınır. Kendi hesapların arası virmanlar bir hesaptan
+          çıkıp diğerine aynı tutarla girdiği için net etki <strong>0 ₺</strong>&apos;dir ve her
+          ayın detayında ayrıca belirtilir.
+        </span>
+      </div>
+
       {/* 3 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="glass-card rounded-3xl p-5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Son 12 Ay Gelir (Maaş + Kredi)
+              Son 12 Ay Toplam Giriş
             </span>
             <ArrowDownLeft className="h-4 w-4 text-emerald-500" />
           </div>
@@ -77,7 +89,7 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
         >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-              Son 12 Ay Net Fark
+              Dönem Sonu Kümülatif Devir
             </span>
             {isPositiveNet ? (
               <TrendingUp className="h-4 w-4 text-emerald-500" />
@@ -95,8 +107,8 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
             {isPositiveNet ? '+' : ''}
             {formatCurrency(history.totalNet)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Hesaplar arası transferler hariç gerçek akış
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            Virman hacmi: ±{formatCurrency(history.totalInternalTransferVolume)} (Net 0 ₺)
           </p>
         </div>
       </div>
@@ -108,10 +120,10 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
             <History className="h-4 w-4 text-emerald-500" />
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Son 12 Ay Gelir / Çıkış Karşılaştırması
+                Son 12 Ay Giriş / Çıkış Karşılaştırması
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Yeşil: Maaş & Kredi Geliri • Kırmızı: Tüm Banka Çıkışları
+                Yeşil: Tüm Hesap Girişleri • Kırmızı: Tüm Çıkışlar (Kredi, KK & Harcamalar)
               </p>
             </div>
           </div>
@@ -128,7 +140,7 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
                 type="button"
                 onClick={() => setExpandedMonth(isSel ? null : m.monthKey)}
                 className="flex flex-col items-center h-full justify-end group"
-                title={`${m.label}: Gelir ${shortTRY(m.income)} / Gider ${shortTRY(m.expense)}`}
+                title={`${m.label}: Giriş ${shortTRY(m.income)} / Çıkış ${shortTRY(m.expense)}`}
               >
                 <div className="flex items-end gap-0.5 w-full justify-center h-32">
                   <div
@@ -153,18 +165,18 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
         </div>
       </section>
 
-      {/* Month-by-Month Expandable Ledger */}
+      {/* Month-by-Month Expandable CPA Ledger */}
       <section className="glass-card rounded-3xl p-5">
         <div className="flex items-center justify-between mb-3.5">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            Ay Ay Gerçekleşen Hareketler
+            Ay Ay Nakit Akışı & Devir Tablosu
           </h2>
           <span className="text-[11px] text-slate-500 dark:text-slate-400">
             Detay için aya dokun
           </span>
         </div>
 
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {[...history.months].reverse().map((m) => {
             const isOpen = expandedMonth === m.monthKey;
             return (
@@ -203,24 +215,63 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
                     </span>
                   </div>
 
-                  <div className="mt-1.5 pl-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] tabular-nums">
+                  <div className="mt-1.5 pl-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Devir:{' '}
+                      <strong className="text-slate-700 dark:text-slate-200">
+                        {m.openingCarryOver >= 0 ? '+' : ''}
+                        {formatCurrency(m.openingCarryOver)}
+                      </strong>
+                    </span>
                     <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                      Gelen: +{formatCurrency(m.income)}
+                      Giriş: +{formatCurrency(m.income)}
                     </span>
                     <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                      Giden: -{formatCurrency(m.expense)}
+                      Çıkış: -{formatCurrency(m.expense)}
+                    </span>
+                    <span className="text-sky-600 dark:text-sky-400 font-semibold">
+                      Ay Sonu: {m.closingCarryOver >= 0 ? '+' : ''}
+                      {formatCurrency(m.closingCarryOver)}
                     </span>
                   </div>
                 </button>
 
                 {isOpen && (
-                  <div className="border-t border-slate-200/70 dark:border-white/[0.06] px-4 py-3 space-y-2 bg-white/50 dark:bg-black/20">
+                  <div className="border-t border-slate-200/70 dark:border-white/[0.06] px-4 py-3 space-y-2.5 bg-white/50 dark:bg-black/20">
+                    {/* CPA Key Sub-Totals */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] tabular-nums">
+                      <div className="rounded-xl bg-slate-100/80 dark:bg-white/[0.04] px-2.5 py-1.5">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Kredi / KMH Ödemesi
+                        </p>
+                        <p className="font-bold text-rose-600 dark:text-rose-400">
+                          -{formatCurrency(m.loanPayments)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-slate-100/80 dark:bg-white/[0.04] px-2.5 py-1.5">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          KK / Yapılandırma
+                        </p>
+                        <p className="font-bold text-amber-600 dark:text-amber-400">
+                          -{formatCurrency(m.ccPayments)}
+                        </p>
+                      </div>
+                      <div className="col-span-2 sm:col-span-1 rounded-xl bg-sky-500/10 px-2.5 py-1.5">
+                        <p className="text-[10px] text-sky-700 dark:text-sky-300 flex items-center gap-1">
+                          <ArrowRightLeft className="h-3 w-3" /> Virman (Net 0 ₺)
+                        </p>
+                        <p className="font-bold text-sky-700 dark:text-sky-300">
+                          ±{formatCurrency(m.internalTransferVolume)}
+                        </p>
+                      </div>
+                    </div>
+
                     {m.topCategories.length === 0 ? (
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         Bu ayda gider kaydı bulunmuyor.
                       </p>
                     ) : (
-                      <>
+                      <div className="space-y-1.5">
                         <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                           En Yüksek Gider Kategorileri
                         </p>
@@ -238,7 +289,7 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
                             </span>
                           </div>
                         ))}
-                      </>
+                      </div>
                     )}
                   </div>
                 )}
@@ -250,3 +301,4 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
     </div>
   );
 };
+

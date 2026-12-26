@@ -173,74 +173,101 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
           </div>
 
       {/* Key Forecast KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <div
-          className={`rounded-3xl p-5 border shadow-sm ${
-            isSaving
-              ? 'bg-gradient-to-br from-emerald-500/15 to-teal-500/5 border-emerald-500/30'
-              : 'bg-gradient-to-br from-rose-500/15 to-orange-500/5 border-rose-500/30'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-              Aylık Ort. {isSaving ? 'Birikim' : 'Açık / Borç'}
-            </span>
-            {isSaving ? (
-              <TrendingUp className="h-4 w-4 text-emerald-500" />
-            ) : (
-              <TrendingDown className="h-4 w-4 text-rose-500" />
-            )}
-          </div>
-          <p
-            className={`mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums ${
-              isSaving ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {isSaving ? '+' : ''}
-            {formatCurrency(forecast.avgMonthlyNet)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Önümüzdeki {horizon} ayın ortalaması
-          </p>
-        </div>
+      {(() => {
+        const obligationOnly = forecast.totalAnnualIncome === 0;
+        const avgObligation =
+          forecast.months.length > 0 ? forecast.totalAnnualSpending / forecast.months.length : 0;
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div
+              className={`rounded-3xl p-5 border shadow-sm ${
+                obligationOnly
+                  ? 'bg-gradient-to-br from-amber-500/15 to-orange-500/5 border-amber-500/30'
+                  : isSaving
+                  ? 'bg-gradient-to-br from-emerald-500/15 to-teal-500/5 border-emerald-500/30'
+                  : 'bg-gradient-to-br from-rose-500/15 to-orange-500/5 border-rose-500/30'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  {obligationOnly
+                    ? 'Aylık Ort. Sabit Yükümlülük'
+                    : `Aylık Ort. ${isSaving ? 'Birikim' : 'Açık / Borç'}`}
+                </span>
+                {obligationOnly ? (
+                  <CalendarRange className="h-4 w-4 text-amber-500" />
+                ) : isSaving ? (
+                  <TrendingUp className="h-4 w-4 text-emerald-500" />
+                ) : (
+                  <TrendingDown className="h-4 w-4 text-rose-500" />
+                )}
+              </div>
+              <p
+                className={`mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums ${
+                  obligationOnly
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : isSaving
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {obligationOnly
+                  ? formatCurrency(avgObligation)
+                  : `${isSaving ? '+' : ''}${formatCurrency(forecast.avgMonthlyNet)}`}
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {obligationOnly
+                  ? 'Sadece kesin borç + abonelik (tahmini maaş yok)'
+                  : `Önümüzdeki ${horizon} ayın ortalaması`}
+              </p>
+            </div>
 
-        <div className="glass-card rounded-3xl p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {horizon} Ay Sonu Toplam
-            </span>
-            <Sparkles className="h-4 w-4 text-emerald-500" />
-          </div>
-          <p
-            className={`mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums ${
-              forecast.totalPeriodNet >= 0
-                ? 'text-slate-900 dark:text-white'
-                : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {forecast.totalPeriodNet >= 0 ? '+' : ''}
-            {formatCurrency(forecast.totalPeriodNet)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {forecast.totalPeriodNet >= 0 ? 'Tahmini toplam birikim' : 'Tahmini toplam borç artışı'}
-          </p>
-        </div>
+            <div className="glass-card rounded-3xl p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {obligationOnly ? `${horizon} Aylık Kesin Yükümlülük` : `${horizon} Ay Sonu Toplam`}
+                </span>
+                <Sparkles className="h-4 w-4 text-emerald-500" />
+              </div>
+              <p
+                className={`mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums ${
+                  obligationOnly
+                    ? 'text-slate-900 dark:text-white'
+                    : forecast.totalPeriodNet >= 0
+                    ? 'text-slate-900 dark:text-white'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {obligationOnly
+                  ? formatCurrency(forecast.totalAnnualSpending)
+                  : `${forecast.totalPeriodNet >= 0 ? '+' : ''}${formatCurrency(forecast.totalPeriodNet)}`}
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {obligationOnly
+                  ? 'Maaş senaryosu için aşağıdaki "Ne Olur?"u kullan'
+                  : forecast.totalPeriodNet >= 0
+                  ? 'Tahmini toplam birikim'
+                  : 'Tahmini toplam borç artışı'}
+              </p>
+            </div>
 
-        <div className="glass-card rounded-3xl p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {horizon} Aylık Toplam Harcama
-            </span>
-            <CalendarRange className="h-4 w-4 text-sky-500" />
+            <div className="glass-card rounded-3xl p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {horizon} Aylık Abonelik Payı
+                </span>
+                <CalendarRange className="h-4 w-4 text-sky-500" />
+              </div>
+              <p className="mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+                {formatCurrency(forecast.totalPeriodSubscriptions)}
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Toplam yük içindeki pay: <span className="font-bold text-emerald-500">%{subSharePct}</span>
+              </p>
+            </div>
           </div>
-          <p className="mt-2 text-2xl sm:text-3xl font-extrabold tabular-nums text-slate-900 dark:text-white">
-            {formatCurrency(forecast.totalAnnualSpending)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Abonelik payı: <span className="font-bold text-emerald-500">%{subSharePct}</span>
-          </p>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Cumulative Forecast SVG Area Chart */}
       <section className="glass-card rounded-3xl p-5">
