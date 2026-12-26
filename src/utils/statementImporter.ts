@@ -378,13 +378,18 @@ export async function parseBankStatementFile(
     }
 
     if (row.amount > 0) {
-      const isSalary = u.includes('MAAŞ') || u.includes('MAAS') || u.includes('İKRAMİYE') || u.includes('BORDRO');
-      const isLoanDisbursal =
-        u.includes('KREDİ KULLANDIRIM') ||
-        u.includes('KREDI KULLANDIRIM') ||
-        u.includes('İHTİYAÇ KREDİSİ') ||
-        u.includes('IHTIYAC KREDISI') ||
-        (u.includes('KREDİ') && u.includes('AKTARIM'));
+      const isSalary =
+        u.includes('MAAŞ') || u.includes('MAAS') || u.includes('İKRAMİYE') || u.includes('BORDRO');
+      const isInvestment =
+        u.includes('ALT SATIŞ') ||
+        u.includes('GMS SATIŞ') ||
+        u.includes('PLT SATIŞ') ||
+        u.includes('PLD SATIŞ') ||
+        u.includes('DÖVİZ SATIŞ') ||
+        u.includes('DOVIZ SATIS') ||
+        u.includes('TEMETTÜ') ||
+        u.includes('FAİZ') ||
+        u.includes('FAIZ');
       const isThirdPartyTransfer =
         u.includes('HAVALE') ||
         u.includes('FAST') ||
@@ -392,25 +397,23 @@ export async function parseBankStatementFile(
         u.includes('TARAFINDAN AKTARILAN') ||
         u.includes('TARAFINDAN GÖNDERİLEN');
 
-      if (isSalary || isLoanDisbursal || isThirdPartyTransfer) {
-        existingKeys.add(key);
-        newTransactions.push({
-          title: row.title,
-          amount: Math.abs(row.amount),
-          type: 'income',
-          category: isSalary
-            ? 'Maaş'
-            : isLoanDisbursal
-            ? 'Diğer Gelir'
-            : 'Gelen Havale / EFT / FAST',
-          date: row.date,
-          recurring: false,
-          frequency: 'once',
-          note: bankHint !== 'Banka' ? `${bankHint} ekstresinden aktarıldı` : undefined,
-        });
-      } else {
-        skippedNonIncome += 1;
-      }
+      existingKeys.add(key);
+      newTransactions.push({
+        title: row.title,
+        amount: Math.abs(row.amount),
+        type: 'income',
+        category: isSalary
+          ? 'Maaş'
+          : isInvestment
+          ? 'Yatırım / Faiz'
+          : isThirdPartyTransfer
+          ? 'Gelen Havale / EFT / FAST'
+          : 'Diğer Gelir',
+        date: row.date,
+        recurring: false,
+        frequency: 'once',
+        note: bankHint !== 'Banka' ? `${bankHint} ekstresinden aktarıldı` : undefined,
+      });
       continue;
     }
 
