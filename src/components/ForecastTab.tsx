@@ -15,6 +15,7 @@ import {
   getAnnualCategoryBreakdown,
   subscriptionYearlyTRY,
 } from '../utils/finance';
+import { PastHistoryView } from './PastHistoryView';
 
 interface ForecastTabProps {
   state: FinanceState;
@@ -29,6 +30,7 @@ function shortTRY(val: number): string {
 }
 
 export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
+  const [mode, setMode] = useState<'future' | 'past'>('future');
   const [horizon, setHorizon] = useState<3 | 6 | 12>(12);
   const [extraIncome, setExtraIncome] = useState(0);
   const [extraExpense, setExtraExpense] = useState(0);
@@ -93,37 +95,71 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
 
   return (
     <div className="space-y-5">
-      {/* Header & Horizon Switch */}
+      {/* Header & Future / Past Mode Switch */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Gelecek Öngörüsü
+            {mode === 'future' ? 'Gelecek Öngörüsü' : 'Son 1 Yıl (Geçmiş)'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Aylık ortalama birikim veya borç tahmini & yıllık harcama röntgeni
+            {mode === 'future'
+              ? 'Aylık ortalama birikim veya borç tahmini & yıllık harcama röntgeni'
+              : 'Hangi ay ne kadar maaş/kredi geldi, ne kadar harcama ve ödeme çıktı'}
           </p>
         </div>
 
         <div className="inline-flex rounded-2xl bg-slate-200/80 dark:bg-white/[0.06] p-1">
-          {([3, 6, 12] as const).map((h) => (
-            <button
-              key={h}
-              type="button"
-              onClick={() => {
-                setHorizon(h);
-                setSelectedIdx(null);
-              }}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
-                horizon === h
-                  ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              {h} Ay
-            </button>
-          ))}
+          <button
+            type="button"
+            onClick={() => setMode('future')}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+              mode === 'future'
+                ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            Gelecek 12 Ay
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('past')}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+              mode === 'past'
+                ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            Son 12 Ay
+          </button>
         </div>
       </div>
+
+      {mode === 'past' ? (
+        <PastHistoryView state={state} />
+      ) : (
+        <>
+          {/* Horizon Switch for Future Forecast */}
+          <div className="flex items-center justify-end">
+            <div className="inline-flex rounded-2xl bg-slate-200/80 dark:bg-white/[0.06] p-1">
+              {([3, 6, 12] as const).map((h) => (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => {
+                    setHorizon(h);
+                    setSelectedIdx(null);
+                  }}
+                  className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
+                    horizon === h
+                      ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {h} Ay
+                </button>
+              ))}
+            </div>
+          </div>
 
       {/* Key Forecast KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -583,6 +619,8 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ state }) => {
           ))}
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 };

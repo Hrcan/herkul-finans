@@ -480,3 +480,104 @@ export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[]
       color: SLICE_COLORS[idx % SLICE_COLORS.length],
     }));
 }
+
+export interface PastMonthSummary {
+  monthKey: string;
+  label: string;
+  income: number;
+  expense: number;
+  net: number;
+  txCount: number;
+  topCategories: { category: string; amount: number }[];
+}
+
+export interface PastHistoryResult {
+  months: PastMonthSummary[];
+  totalIncome: number;
+  totalExpense: number;
+  totalNet: number;
+  avgMonthlyIncome: number;
+  avgMonthlyExpense: number;
+}
+
+export function generatePastHistory(state: FinanceState, monthsBack = 12): PastHistoryResult {
+  const now = new Date();
+  const months: PastMonthSummary[] = [];
+
+  for (let offset = monthsBack - 1; offset >= 0; offset--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+    const y = d.getFullYear();
+    const m = d.getMonth();
+    const monthKey = `${y}-${String(m + 1).padStart(2, '0')}`;
+    const label = `${MONTH_NAMES_TR[m]} ${String(y).slice(-2)}`;
+
+    let income = 0;
+    let expense = 0;
+    let txCount = 0;
+    const catMap = new Map<string, number>();
+
+    for (const tx of state.transactions) {
+      if (!tx.date || getMonthKey(tx.date) !== monthKey) continue;
+      txCount += 1;
+      if (tx.type === 'income') {
+        income += tx.amount;
+      } else {
+        expense += tx.amount;
+        catMap.set(tx.category, (catMap.get(tx.category) ?? 0) + tx.amount);
+      }
+    }
+
+    const topCategories = Array.from(catMap.entries())
+      .map(([category, amount]) => ({ category, amount }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 5);
+
+    months.push({
+      monthKey,
+      label,
+      income,
+      expense,
+      net: income - expense,
+      txCount,
+      topCategories,
+    });
+  }
+
+  const totalIncome = months.reduce((s, m) => s + m.income, 0);
+  const totalExpense = months.reduce((s, m) => s + m.expense, 0);
+  const totalNet = totalIncome - totalExpense;
+  const activeCount = Math.max(1, months.filter((m) => m.txCount > 0).length);
+
+  return {
+    months,
+    totalIncome,
+    totalExpense,
+    totalNet,
+    avgMonthlyIncome: totalIncome / activeCount,
+    avgMonthlyExpense: totalExpense / activeCount,
+  };
+}
+
+export function detectPlatformName(title: string): string | null {
+  const u = title.toUpperCase();
+  if (u.includes('LIVU')) return 'LivU';
+  if (u.includes('TANGO')) return 'Tango Live';
+  if (u.includes('GOOGLE FOUND')) return 'Google Found';
+  if (u.includes('GOOGLE NETTH')) return 'Google Netth';
+  if (u.includes('GOOGLE POLIC')) return 'Google Polic';
+  if (u.includes('GOOGLE DRAMA')) return 'Google Drama';
+  if (u.includes('GOOGLE STAYE')) return 'Google Staye';
+  if (u.includes('GOOGLE EMREC')) return 'Google EMREC';
+  if (u.includes('GOOGLE INNOR')) return 'Google Innor';
+  if (u.includes('GOOGLE CROWN')) return 'Google Crown';
+  if (u.includes('GOOGLE RENT')) return 'Google Rent';
+  if (u.includes('GOOGLE TELEGRAM') || u.includes('TELEGRAM')) return 'Telegram';
+  if (u.includes('GOOGLE YMXG')) return 'Google YMXG';
+  if (u.includes('GOOGLE PLAY') || u.includes('GOOGLE UYGULAMA')) return 'Google Play / Uygulama';
+  if (u.includes('STEAM')) return 'Steam';
+  if (u.includes('TIKTOK')) return 'TikTok';
+  if (u.includes('BIGO')) return 'Bigo Live';
+  if (u.includes('AZAR')) return 'Azar';
+  if (u.includes('TINDER') || u.includes('BUMBLE')) return 'Flört Uygulamaları';
+  return null;
+}

@@ -137,10 +137,30 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
+    private long lastBackPressMs = 0;
+
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
+        if (webView != null) {
+            webView.evaluateJavascript(
+                "(function(){ return window.__herkulOnBackPressed ? window.__herkulOnBackPressed() : false; })();",
+                value -> {
+                    if ("true".equals(value)) {
+                        return;
+                    }
+                    if (webView.canGoBack()) {
+                        webView.goBack();
+                        return;
+                    }
+                    long now = System.currentTimeMillis();
+                    if (now - lastBackPressMs < 2000) {
+                        MainActivity.super.onBackPressed();
+                    } else {
+                        lastBackPressMs = now;
+                        Toast.makeText(MainActivity.this, "Çıkmak için tekrar geri tuşuna basın", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            );
         } else {
             super.onBackPressed();
         }

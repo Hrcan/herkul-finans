@@ -14,8 +14,10 @@ import {
 } from 'lucide-react';
 import {
   CATEGORY_EMOJI,
+  CreditCardExpense,
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
+  InternalTransfer,
   Transaction,
   TransactionFrequency,
   TransactionType,
@@ -29,10 +31,17 @@ import {
   transactionMonthlyEquivalent,
 } from '../utils/finance';
 import { BottomSheet } from './BottomSheet';
+import {
+  CreditCardDetailView,
+  InternalTransfersView,
+  PlatformsDetailView,
+} from './ExtraViews';
 import { MoneyInput } from './MoneyInput';
 
 interface TransactionsTabProps {
   transactions: Transaction[];
+  internalTransfers?: InternalTransfer[];
+  creditCardExpenses?: CreditCardExpense[];
   onAdd: (tx: Omit<Transaction, 'id'>) => void;
   onUpdate: (tx: Transaction) => void;
   onDelete: (id: string) => void;
@@ -60,10 +69,13 @@ function formatMonthKeyTR(monthKey: string): string {
 
 export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   transactions,
+  internalTransfers = [],
+  creditCardExpenses = [],
   onAdd,
   onUpdate,
   onDelete,
 }) => {
+  const [subTab, setSubTab] = useState<'main' | 'cc' | 'platforms' | 'transfers'>('main');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -369,7 +381,43 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         </button>
       </div>
 
-      {/* Accurate Summary Strip: Recurring Monthly vs One-Time Total */}
+      {/* 4-View Sub-Tab Switcher */}
+      <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-200/80 dark:bg-white/[0.06] p-1">
+        {(
+          [
+            ['main', 'İşlemler'],
+            ['cc', 'KK Detay'],
+            ['platforms', 'Platformlar'],
+            ['transfers', 'Transferler'],
+          ] as const
+        ).map(([k, lbl]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setSubTab(k)}
+            className={`rounded-xl py-2 px-1 text-[11px] sm:text-xs font-bold transition-all truncate ${
+              subTab === k
+                ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {lbl}
+          </button>
+        ))}
+      </div>
+
+      {subTab === 'cc' ? (
+        <CreditCardDetailView items={creditCardExpenses} />
+      ) : subTab === 'platforms' ? (
+        <PlatformsDetailView
+          transactions={transactions}
+          creditCardExpenses={creditCardExpenses}
+        />
+      ) : subTab === 'transfers' ? (
+        <InternalTransfersView transfers={internalTransfers} />
+      ) : (
+        <>
+          {/* Accurate Summary Strip: Recurring Monthly vs One-Time Total */}
       <div className="grid grid-cols-2 gap-3">
         <div className="glass-card rounded-3xl p-4">
           <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
@@ -660,6 +708,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         </div>
       ) : (
         <div className="space-y-2.5">{filtered.map((tx) => renderTransactionRow(tx))}</div>
+      )}
+        </>
       )}
 
       {/* Native Bottom Sheet Modal */}

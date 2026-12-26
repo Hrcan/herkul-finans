@@ -217,6 +217,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
         }
         onUpdateState({
           ...imported,
+          internalTransfers: Array.isArray(imported.internalTransfers)
+            ? imported.internalTransfers
+            : [],
+          creditCardExpenses: Array.isArray(imported.creditCardExpenses)
+            ? imported.creditCardExpenses
+            : [],
           settings: {
             ...state.settings,
             ...(imported.settings || {}),

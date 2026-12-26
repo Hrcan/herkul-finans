@@ -153,7 +153,7 @@ export function createStarterState(): FinanceState {
 
 export function createEmptyState(deviceName = 'Cihazım'): FinanceState {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     settings: {
       deviceName,
       theme: 'dark',
@@ -166,6 +166,8 @@ export function createEmptyState(deviceName = 'Cihazım'): FinanceState {
     transactions: [],
     subscriptions: [],
     installments: [],
+    internalTransfers: [],
+    creditCardExpenses: [],
   };
 }
 
@@ -183,10 +185,12 @@ export function loadState(): FinanceState {
     const rawEur = parsed.settings?.rates?.EUR;
     const isLegacyUntouchedRates = rawUsd === 36.5 && rawEur === 39.2;
     return {
-      schemaVersion: parsed.schemaVersion ?? 1,
+      schemaVersion: parsed.schemaVersion ?? 2,
       transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
       subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
       installments: Array.isArray(parsed.installments) ? parsed.installments : [],
+      internalTransfers: Array.isArray(parsed.internalTransfers) ? parsed.internalTransfers : [],
+      creditCardExpenses: Array.isArray(parsed.creditCardExpenses) ? parsed.creditCardExpenses : [],
       settings: {
         deviceName: parsed.settings?.deviceName || fallback.settings.deviceName,
         theme: parsed.settings?.theme || 'dark',

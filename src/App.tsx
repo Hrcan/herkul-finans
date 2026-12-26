@@ -34,12 +34,45 @@ interface AndroidThemeWindow extends Window {
   HerkulAndroid?: {
     setThemeColors?: (bgHex: string, isLight: boolean) => void;
   };
+  __herkulOnBackPressed?: () => boolean;
 }
 
 export default function App() {
   const [state, setState] = useState<FinanceState>(() => loadState());
-  const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
+  const [activeTab, setActiveTabState] = useState<TabKey>('dashboard');
+  const [tabHistory, setTabHistory] = useState<TabKey[]>([]);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const setActiveTab = (next: TabKey) => {
+    if (next === activeTab) return;
+    setTabHistory((prev) => [...prev.slice(-15), activeTab]);
+    setActiveTabState(next);
+  };
+
+  useEffect(() => {
+    const win = window as AndroidThemeWindow;
+    win.__herkulOnBackPressed = () => {
+      // If a BottomSheet / dialog modal is open, trigger Escape to close it
+      if (document.querySelector('[role="dialog"]')) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        return true;
+      }
+      if (tabHistory.length > 0) {
+        const prev = tabHistory[tabHistory.length - 1];
+        setTabHistory((h) => h.slice(0, -1));
+        setActiveTabState(prev);
+        return true;
+      }
+      if (activeTab !== 'dashboard') {
+        setActiveTabState('dashboard');
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete win.__herkulOnBackPressed;
+    };
+  }, [activeTab, tabHistory]);
 
   const privacyMode = Boolean(state.settings.privacyMode);
   setPrivacyMasking(privacyMode);
@@ -223,7 +256,7 @@ export default function App() {
               Herkül Finans
             </p>
             <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              v1.9.0 • {state.settings.deviceName}
+              v2.0.0 • {state.settings.deviceName}
             </p>
           </div>
         </div>
@@ -291,7 +324,7 @@ export default function App() {
                     Herkül Finans
                   </span>
                   <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v1.9.0
+                    v2.0.0
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -342,6 +375,8 @@ export default function App() {
           {activeTab === 'transactions' && (
             <TransactionsTab
               transactions={state.transactions}
+              internalTransfers={state.internalTransfers}
+              creditCardExpenses={state.creditCardExpenses}
               onAdd={addTransaction}
               onUpdate={updateTransaction}
               onDelete={deleteTransaction}

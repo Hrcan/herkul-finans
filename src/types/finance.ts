@@ -65,11 +65,32 @@ export interface AppSettings {
   lastBackupAt?: string;
 }
 
+export interface InternalTransfer {
+  id: string;
+  date: string; // YYYY-MM-DD
+  fromBank: string;
+  toBank: string;
+  amount: number;
+  note?: string;
+}
+
+export interface CreditCardExpense {
+  id: string;
+  date: string; // YYYY-MM-DD
+  cardName: string;
+  statementMonth: string; // YYYY-MM or '2026-12 (Dönem İçi)'
+  title: string;
+  category: string;
+  amount: number;
+}
+
 export interface FinanceState {
   schemaVersion: number;
   transactions: Transaction[];
   subscriptions: Subscription[];
   installments: Installment[];
+  internalTransfers?: InternalTransfer[];
+  creditCardExpenses?: CreditCardExpense[];
   settings: AppSettings;
 }
 

@@ -1,0 +1,509 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  ArrowRightLeft,
+  ChevronDown,
+  ChevronRight,
+  CreditCard,
+  Info,
+  Sparkles,
+} from 'lucide-react';
+import {
+  CATEGORY_EMOJI,
+  CreditCardExpense,
+  InternalTransfer,
+  Transaction,
+} from '../types/finance';
+import { detectPlatformName, formatCurrency } from '../utils/finance';
+
+/* ============================================================================
+ * 1. KREDİ KARTI DETAY (Genel listeye ve nakit akışına eklenmez)
+ * ============================================================================ */
+export const CreditCardDetailView: React.FC<{ items: CreditCardExpense[] }> = ({ items }) => {
+  const [selectedCard, setSelectedCard] = useState<string>('ALL');
+  const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
+  const [expandedCat, setExpandedCat] = useState<Record<string, boolean>>({});
+
+  const cards = useMemo(() => {
+    const map = new Map<string, { count: number; total: number }>();
+    for (const it of items) {
+      const prev = map.get(it.cardName) ?? { count: 0, total: 0 };
+      prev.count += 1;
+      prev.total += it.amount;
+      map.set(it.cardName, prev);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1].total - a[1].total);
+  }, [items]);
+
+  const months = useMemo(() => {
+    const set = new Set<string>();
+    for (const it of items) {
+      if (it.statementMonth) set.add(it.statementMonth);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [items]);
+
+  const filtered = useMemo(
+    () =>
+      items
+        .filter((it) => (selectedCard === 'ALL' ? true : it.cardName === selectedCard))
+        .filter((it) => (selectedMonth === 'ALL' ? true : it.statementMonth === selectedMonth))
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [items, selectedCard, selectedMonth]
+  );
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, { category: string; total: number; items: CreditCardExpense[] }>();
+    for (const it of filtered) {
+      const prev = map.get(it.category) ?? { category: it.category, total: 0, items: [] };
+      prev.total += it.amount;
+      prev.items.push(it);
+      map.set(it.category, prev);
+    }
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  }, [filtered]);
+
+  const totalSum = filtered.reduce((s, it) => s + it.amount, 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 rounded-2xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 text-[11px] text-amber-700 dark:text-amber-300">
+        <Info className="h-3.5 w-3.5 shrink-0" />
+        <span>
+          <strong>Kredi Kartı Detay:</strong> Kart ekstrelerindeki harcamalar çift sayılmaması için
+          genel nakit akışına <strong>eklenmez</strong>. Sadece kart bazlı harcama incelemesi içindir.
+        </span>
+      </div>
+
+      {/* Summary Card */}
+      <div className="glass-card rounded-3xl p-4 flex items-center justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Seçili Kart Harcama & Taksit Toplamı
+          </p>
+          <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+            {formatCurrency(totalSum)}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {filtered.length} ekstre satırı
+          </p>
+        </div>
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-500">
+          <CreditCard className="h-6 w-6" />
+        </div>
+      </div>
+
+      {/* Card Filter Chips */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        <button
+          type="button"
+          onClick={() => setSelectedCard('ALL')}
+          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold border transition-all ${
+            selectedCard === 'ALL'
+              ? 'bg-emerald-600 text-white border-emerald-600'
+              : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-white/10'
+          }`}
+        >
+          Tüm Kartlar ({items.length})
+        </button>
+        {cards.map(([card, info]) => (
+          <button
+            key={card}
+            type="button"
+            onClick={() => setSelectedCard(selectedCard === card ? 'ALL' : card)}
+            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold border transition-all ${
+              selectedCard === card
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-white/10'
+            }`}
+          >
+            💳 {card} ({info.count})
+          </button>
+        ))}
+      </div>
+
+      {/* Month Filter */}
+      {months.length > 0 && (
+        <select
+          value={selectedMonth}
+          onChange={(e) => setSelectedMonth(e.target.value)}
+          className="w-full rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+        >
+          <option value="ALL">Tüm Ekstre Dönemleri</option>
+          {months.map((m) => (
+            <option key={m} value={m}>
+              Ekstre Dönemi: {m}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {/* Grouped by Category */}
+      {grouped.length === 0 ? (
+        <div className="glass-card rounded-3xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+          Henüz kredi kartı detay verisi yüklenmedi.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {grouped.map((grp) => {
+            const isOpen = Boolean(expandedCat[grp.category]);
+            const pct = totalSum > 0 ? Math.round((grp.total / totalSum) * 100) : 0;
+            return (
+              <div key={grp.category} className="glass-card rounded-3xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedCat((p) => ({ ...p, [grp.category]: !p[grp.category] }))
+                  }
+                  className="w-full px-4 py-3.5 text-left hover:bg-slate-100/60 dark:hover:bg-white/[0.03] transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-slate-100 dark:bg-white/[0.06] text-lg">
+                        {CATEGORY_EMOJI[grp.category] || '💳'}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                          {grp.category}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {grp.items.length} işlem • %{pct}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-sm font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
+                        {formatCurrency(grp.total)}
+                      </span>
+                      {isOpen ? (
+                        <ChevronDown className="h-4 w-4 text-slate-400" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-slate-400" />
+                      )}
+                    </div>
+                  </div>
+                </button>
+
+                {isOpen && (
+                  <div className="border-t border-slate-200/70 dark:border-white/[0.06] bg-slate-50/50 dark:bg-black/15 p-2.5 space-y-2">
+                    {grp.items.map((it) => (
+                      <div
+                        key={it.id}
+                        className="flex items-center justify-between gap-2 rounded-2xl bg-white/80 dark:bg-white/[0.04] px-3 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {it.title}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {it.cardName} • {it.date}
+                          </p>
+                        </div>
+                        <span className="text-xs font-extrabold tabular-nums text-slate-900 dark:text-white shrink-0">
+                          {formatCurrency(it.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* ============================================================================
+ * 2. PLATFORMLAR (LivU, Tango, Google Found/Netth/Polic, Steam vb. ayrı takip)
+ * ============================================================================ */
+export const PlatformsDetailView: React.FC<{
+  transactions: Transaction[];
+  creditCardExpenses: CreditCardExpense[];
+}> = ({ transactions, creditCardExpenses }) => {
+  const [expandedPlatform, setExpandedPlatform] = useState<Record<string, boolean>>({});
+
+  const platformGroups = useMemo(() => {
+    type PlatRow = { id: string; date: string; title: string; amount: number; source: string };
+    const map = new Map<string, { platform: string; total: number; items: PlatRow[] }>();
+
+    const add = (platform: string, row: PlatRow) => {
+      const prev = map.get(platform) ?? { platform, total: 0, items: [] };
+      prev.total += row.amount;
+      prev.items.push(row);
+      map.set(platform, prev);
+    };
+
+    for (const tx of transactions) {
+      if (tx.type !== 'expense') continue;
+      const plat = detectPlatformName(tx.title);
+      if (plat) {
+        add(plat, {
+          id: tx.id,
+          date: tx.date,
+          title: tx.title,
+          amount: tx.amount,
+          source: 'Banka / Hesap',
+        });
+      }
+    }
+
+    for (const cc of creditCardExpenses) {
+      const plat = detectPlatformName(cc.title);
+      if (plat) {
+        add(plat, {
+          id: cc.id,
+          date: cc.date,
+          title: cc.title,
+          amount: cc.amount,
+          source: cc.cardName,
+        });
+      }
+    }
+
+    const groups = Array.from(map.values())
+      .map((g) => ({ ...g, items: g.items.sort((a, b) => b.date.localeCompare(a.date)) }))
+      .sort((a, b) => b.total - a.total);
+    const grandTotal = groups.reduce((s, g) => s + g.total, 0);
+    return { groups, grandTotal };
+  }, [transactions, creditCardExpenses]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 rounded-2xl bg-purple-500/10 border border-purple-500/25 px-3.5 py-2.5 text-[11px] text-purple-700 dark:text-purple-300">
+        <Info className="h-3.5 w-3.5 shrink-0" />
+        <span>
+          <strong>Platform Harcamaları (LivU, Tango, Steam vb.):</strong> Olağan akıştaki
+          hesaplamaya dahildir; burada sadece hangi platforma ne kadar ödediğini tek bakışta
+          görmen için ayrılmıştır.
+        </span>
+      </div>
+
+      <div className="glass-card rounded-3xl p-4 flex items-center justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Toplam Platform Harcaması (Son 1 Yıl)
+          </p>
+          <p className="mt-1 text-2xl font-extrabold tabular-nums text-purple-600 dark:text-purple-400">
+            {formatCurrency(platformGroups.grandTotal)}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            Aylık ort: {formatCurrency(platformGroups.grandTotal / 12)} •{' '}
+            {platformGroups.groups.length} farklı platform
+          </p>
+        </div>
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-purple-500/15 text-purple-500">
+          <Sparkles className="h-6 w-6" />
+        </div>
+      </div>
+
+      {platformGroups.groups.length === 0 ? (
+        <div className="glass-card rounded-3xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+          Platform harcaması bulunamadı.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {platformGroups.groups.map((grp) => {
+            const isOpen = Boolean(expandedPlatform[grp.platform]);
+            const pct =
+              platformGroups.grandTotal > 0
+                ? Math.round((grp.total / platformGroups.grandTotal) * 100)
+                : 0;
+            return (
+              <div key={grp.platform} className="glass-card rounded-3xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedPlatform((p) => ({ ...p, [grp.platform]: !p[grp.platform] }))
+                  }
+                  className="w-full px-4 py-3.5 text-left hover:bg-slate-100/60 dark:hover:bg-white/[0.03] transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                        🎬 {grp.platform}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {grp.items.length} ödeme • Platform payı %{pct}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-sm font-extrabold tabular-nums text-rose-600 dark:text-rose-400">
+                        {formatCurrency(grp.total)}
+                      </span>
+                      {isOpen ? (
+                        <ChevronDown className="h-4 w-4 text-slate-400" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-slate-400" />
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-2 h-1.5 w-full rounded-full bg-slate-200/70 dark:bg-white/[0.06] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-purple-500 to-pink-500"
+                      style={{ width: `${Math.max(3, pct)}%` }}
+                    />
+                  </div>
+                </button>
+
+                {isOpen && (
+                  <div className="border-t border-slate-200/70 dark:border-white/[0.06] bg-slate-50/50 dark:bg-black/15 p-2.5 space-y-2">
+                    {grp.items.map((it) => (
+                      <div
+                        key={it.id}
+                        className="flex items-center justify-between gap-2 rounded-2xl bg-white/80 dark:bg-white/[0.04] px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {it.title}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {it.date} • {it.source}
+                          </p>
+                        </div>
+                        <span className="text-xs font-extrabold tabular-nums text-rose-600 dark:text-rose-400 shrink-0">
+                          -{formatCurrency(it.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* ============================================================================
+ * 3. HÜRCAN HESAPLAR ARASI TRANSFERLER (Hesaplamaya kesinlikle katılmaz)
+ * ============================================================================ */
+export const InternalTransfersView: React.FC<{ transfers: InternalTransfer[] }> = ({
+  transfers,
+}) => {
+  const [selectedRoute, setSelectedRoute] = useState<string>('ALL');
+
+  const routes = useMemo(() => {
+    const map = new Map<string, { route: string; count: number; total: number }>();
+    for (const tr of transfers) {
+      const route = `${tr.fromBank} → ${tr.toBank}`;
+      const prev = map.get(route) ?? { route, count: 0, total: 0 };
+      prev.count += 1;
+      prev.total += tr.amount;
+      map.set(route, prev);
+    }
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  }, [transfers]);
+
+  const filtered = useMemo(
+    () =>
+      transfers
+        .filter((tr) =>
+          selectedRoute === 'ALL' ? true : `${tr.fromBank} → ${tr.toBank}` === selectedRoute
+        )
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [transfers, selectedRoute]
+  );
+
+  const totalVolume = filtered.reduce((s, tr) => s + tr.amount, 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 rounded-2xl bg-sky-500/10 border border-sky-500/25 px-3.5 py-2.5 text-[11px] text-sky-700 dark:text-sky-300">
+        <Info className="h-3.5 w-3.5 shrink-0" />
+        <span>
+          <strong>Hürcan Hesaplar Arası Transferler:</strong> Kendi bankaların arasında gönderdiğin
+          tutarlar gelir veya gider hesabına <strong>katılmaz</strong>. Sadece nereye ne kadar
+          aktardığını takip etmen içindir.
+        </span>
+      </div>
+
+      <div className="glass-card rounded-3xl p-4 flex items-center justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Kendi Hesapların Arası Transfer Hacmi
+          </p>
+          <p className="mt-1 text-2xl font-extrabold tabular-nums text-sky-600 dark:text-sky-400">
+            {formatCurrency(totalVolume)}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {filtered.length} transfer kaydı
+          </p>
+        </div>
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-500">
+          <ArrowRightLeft className="h-6 w-6" />
+        </div>
+      </div>
+
+      {/* Route Summary Cards / Filter */}
+      {routes.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-bold text-slate-600 dark:text-slate-300 px-1">
+            Banka Güzergahlarına Göre Özet (Filtrelemek için dokun)
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {routes.map((r) => {
+              const active = selectedRoute === r.route;
+              return (
+                <button
+                  key={r.route}
+                  type="button"
+                  onClick={() => setSelectedRoute(active ? 'ALL' : r.route)}
+                  className={`flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left border transition-all ${
+                    active
+                      ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                      : 'glass-card text-slate-800 dark:text-slate-200'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold truncate">{r.route}</p>
+                    <p className={`text-[10px] ${active ? 'text-sky-100' : 'text-slate-400'}`}>
+                      {r.count} transfer
+                    </p>
+                  </div>
+                  <span className="text-xs font-extrabold tabular-nums shrink-0">
+                    {formatCurrency(r.total)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Chronological Transfer List */}
+      {filtered.length === 0 ? (
+        <div className="glass-card rounded-3xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+          Hesaplar arası transfer kaydı bulunmuyor.
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {filtered.map((tr) => (
+            <div
+              key={tr.id}
+              className="glass-card rounded-2xl px-3.5 py-3 flex items-center justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white flex-wrap">
+                  <span>{tr.fromBank}</span>
+                  <ArrowRight className="h-3 w-3 text-sky-500 shrink-0" />
+                  <span>{tr.toBank}</span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {tr.date}
+                  {tr.note ? ` • ${tr.note}` : ''}
+                </p>
+              </div>
+              <span className="text-sm font-extrabold tabular-nums text-sky-600 dark:text-sky-400 shrink-0">
+                {formatCurrency(tr.amount)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
