@@ -78,6 +78,18 @@ const TURK_INTRO_THEMES: TurkIntroTheme[] = [
     accentFrom: 'from-amber-400',
     accentTo: 'to-emerald-400',
   },
+  {
+    id: 'uyan-oguz',
+    eraBadge: 'OĞUZ KAĞAN & ORHUN MİRASI',
+    heading: 'Uyan Oğuz!',
+    quote:
+      '“Türk, Oğuz beğleri, budun, işitin! Kendi özüne dön, birliğini koru; güneş tuğun, gök çadırın olsun.”',
+    source: 'Oğuz Kağan Destanı & Orhun Yazıtları',
+    image: './intro/uyan-oguz.jpg',
+    imagePosition: 'object-center',
+    accentFrom: 'from-amber-400',
+    accentTo: 'to-orange-400',
+  },
 ];
 
 const LAST_IDX_KEY = 'herkul_hurcan_last_intro_idx';

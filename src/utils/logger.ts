@@ -77,7 +77,7 @@ export function subscribeLogs(fn: () => void): () => void {
 export function formatLogsAsText(entries: LogEntry[], deviceName = 'Cihazım'): string {
   const header = [
     '========================================',
-    'Herkül Finans v2.9.1-hurcan — Uygulama Logları',
+    'Herkül Finans v2.9.2-hurcan — Uygulama Logları',
     `Cihaz: ${deviceName}`,
     `Oluşturulma: ${new Date().toLocaleString('tr-TR')}`,
     `Toplam Kayıt: ${entries.length}`,
@@ -95,7 +95,7 @@ export function formatLogsAsText(entries: LogEntry[], deviceName = 'Cihazım'): 
   return header + lines.join('\n');
 }
 
-export function initGlobalErrorLogging(version = '2.9.1-hurcan'): void {
+export function initGlobalErrorLogging(version = '2.9.2-hurcan'): void {
   if (globalInitialized || typeof window === 'undefined') return;
   globalInitialized = true;
 
