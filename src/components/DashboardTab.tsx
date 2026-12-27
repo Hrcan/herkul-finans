@@ -28,11 +28,12 @@ import {
   totalReceivablesOpenTRY,
 } from '../utils/finance';
 import { hasSampleRecords } from '../utils/storage';
-import { PaymentCalendar } from './PaymentCalendar';
 
 interface DashboardTabProps {
   state: FinanceState;
-  onNavigate: (tab: 'forecast' | 'transactions' | 'subscriptions' | 'installments') => void;
+  onNavigate: (
+    tab: 'calendar' | 'forecast' | 'transactions' | 'subscriptions' | 'installments'
+  ) => void;
   onClearSampleData: () => void;
 }
 
@@ -315,7 +316,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         {nextMonthForecast && (
           <button
             type="button"
-            onClick={() => onNavigate('forecast')}
+            onClick={() => onNavigate('calendar')}
             className="text-left rounded-3xl p-4 border border-amber-500/30 bg-gradient-to-br from-amber-500/15 to-orange-500/5 hover:border-amber-500/50 transition-all"
           >
             <div className="flex items-center justify-between">
@@ -328,7 +329,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               {formatCurrency(nextMonthForecast.totalOutflow)}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-              {nextMonthForecast.items.length} kalem — kalem kalem görmek için tıkla
+              {nextMonthForecast.items.length} kalem — takvimde gün gün görmek için tıkla
             </p>
           </button>
         )}
@@ -505,9 +506,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </button>
         </div>
       </div>
-
-      {/* Monthly Payment Calendar */}
-      <PaymentCalendar state={state} />
 
       {/* Upcoming Subscriptions & Recent Transactions */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

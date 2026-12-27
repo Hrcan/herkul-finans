@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  CalendarDays,
   CreditCard,
   Eye,
   EyeOff,
@@ -17,6 +18,7 @@ import { loadState, saveState, stripSampleData } from './utils/storage';
 import { getUpcomingRemindersSummary, setPrivacyMasking } from './utils/finance';
 import { HerkulLogo } from './components/HerkulLogo';
 import { DashboardTab } from './components/DashboardTab';
+import { PaymentCalendar } from './components/PaymentCalendar';
 import { TransactionsTab } from './components/TransactionsTab';
 import { SubscriptionsTab } from './components/SubscriptionsTab';
 import { InstallmentsTab } from './components/InstallmentsTab';
@@ -25,6 +27,7 @@ import { SettingsTab } from './components/SettingsTab';
 
 type TabKey =
   | 'dashboard'
+  | 'calendar'
   | 'forecast'
   | 'transactions'
   | 'subscriptions'
@@ -372,12 +375,15 @@ export default function App() {
 
   const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: 'dashboard', label: 'Özet', icon: <LayoutDashboard className="h-[18px] w-[18px]" /> },
+    { key: 'calendar', label: 'Takvim', icon: <CalendarDays className="h-[18px] w-[18px]" /> },
     { key: 'forecast', label: 'Öngörü', icon: <LineChart className="h-[18px] w-[18px]" /> },
     { key: 'transactions', label: 'İşlem', icon: <Receipt className="h-[18px] w-[18px]" /> },
     { key: 'subscriptions', label: 'Abonelik', icon: <Repeat className="h-[18px] w-[18px]" /> },
     { key: 'installments', label: 'Kredi', icon: <CreditCard className="h-[18px] w-[18px]" /> },
     { key: 'settings', label: 'Ayarlar', icon: <Settings className="h-[18px] w-[18px]" /> },
   ];
+
+  const mobileNavItems = navItems.filter((item) => item.key !== 'settings');
 
   const isDarkActive =
     state.settings.theme === 'dark' ||
@@ -396,7 +402,7 @@ export default function App() {
               Herkül Finans
             </p>
             <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              v2.7.0 • {state.settings.deviceName}
+              v2.8.0 • {state.settings.deviceName}
             </p>
           </div>
         </div>
@@ -464,7 +470,7 @@ export default function App() {
                     Herkül Finans
                   </span>
                   <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v2.7.0
+                    v2.8.0
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -499,6 +505,19 @@ export default function App() {
                   <Moon className="h-4 w-4 text-indigo-500" />
                 )}
               </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                aria-label="Ayarlar"
+                className={`rounded-2xl p-2.5 border shadow-sm transition-colors ${
+                  activeTab === 'settings'
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-white dark:bg-white/[0.06] border-slate-200/80 dark:border-white/[0.07] text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <Settings className="h-4 w-4" />
+              </button>
             </div>
           </div>
         </header>
@@ -511,6 +530,7 @@ export default function App() {
               onClearSampleData={clearSampleData}
             />
           )}
+          {activeTab === 'calendar' && <PaymentCalendar state={state} />}
           {activeTab === 'forecast' && (
             <ForecastTab
               state={state}
@@ -588,7 +608,7 @@ export default function App() {
         {!keyboardOpen && (
           <nav className="md:hidden fixed bottom-3 inset-x-3 z-30 rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white/90 dark:bg-[#0D1424]/92 backdrop-blur-xl shadow-2xl shadow-slate-950/30 px-1.5 py-1.5">
             <div className="grid grid-cols-6 gap-0.5">
-              {navItems.map((item) => {
+              {mobileNavItems.map((item) => {
                 const active = activeTab === item.key;
                 return (
                   <button
