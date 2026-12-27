@@ -11,7 +11,7 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react';
-import { CATEGORY_EMOJI, Installment, LOAN_CATEGORIES, LoanType } from '../types/finance';
+import { CATEGORY_EMOJI, Installment, LOAN_CATEGORIES, LoanType, Receivable } from '../types/finance';
 import {
   effectiveMonthlyRate,
   formatCurrency,
@@ -30,25 +30,43 @@ import { MoneyInput } from './MoneyInput';
 
 interface InstallmentsTabProps {
   installments: Installment[];
+  receivables?: Receivable[];
+  cashBalance?: number;
   onAdd: (inst: Omit<Installment, 'id'>) => void;
   onUpdate: (inst: Installment) => void;
   onIncrementPaid: (id: string) => void;
   onDelete: (id: string) => void;
+  onAddReceivable?: (rec: Omit<Receivable, 'id'>) => void;
+  onToggleReceivablePaid?: (id: string) => void;
+  onDeleteReceivable?: (id: string) => void;
+  onUpdateCashBalance?: (amount: number) => void;
 }
 
 const QUICK_MONTHS = [6, 12, 18, 24, 36, 48, 60];
 const QUICK_DAYS = [1, 5, 10, 15, 20, 25];
-const QUICK_BANKS = ['Halkbank', 'Ziraat', 'VakıfBank', 'İş Bankası', 'Garanti', 'Diğer'];
+const QUICK_BANKS = ['Halkbank', 'Ziraat Bankası', 'VakıfBank', 'İş Bankası', 'Garanti BBVA', 'Diğer'];
 
 export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   installments,
+  receivables = [],
+  cashBalance = 0,
   onAdd,
   onUpdate,
   onIncrementPaid,
   onDelete,
+  onAddReceivable,
+  onToggleReceivablePaid,
+  onDeleteReceivable,
+  onUpdateCashBalance,
 }) => {
+  const [viewTab, setViewTab] = useState<'debts' | 'receivables'>('debts');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+
+  const [recPerson, setRecPerson] = useState('');
+  const [recAmount, setRecAmount] = useState('');
+  const [recNote, setRecNote] = useState('');
+  const [cashEdit, setCashEdit] = useState(String(cashBalance || ''));
 
   const [loanType, setLoanType] = useState<LoanType>('loan');
   const [bankName, setBankName] = useState('Halkbank');
@@ -67,6 +85,19 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   const monthlyTotal = totalInstallmentsMonthlyTRY(installments);
   const remainingDebt = totalInstallmentsRemainingDebt(installments);
   const remainingPrincipal = totalInstallmentsRemainingPrincipal(installments);
+
+  const kmhDebtTotal = installments
+    .filter((i) => i.active && i.loanType === 'kmh')
+    .reduce((s, i) => s + installmentRemainingDebt(i), 0);
+  const ccYapDebtTotal = installments
+    .filter((i) => i.active && i.loanType !== 'kmh' && i.category === 'Kredi Kartı / Yapılandırma')
+    .reduce((s, i) => s + installmentRemainingDebt(i), 0);
+  const loanDebtTotal = installments
+    .filter((i) => i.active && i.loanType !== 'kmh' && i.category !== 'Kredi Kartı / Yapılandırma')
+    .reduce((s, i) => s + installmentRemainingDebt(i), 0);
+  const openReceivablesTotal = receivables
+    .filter((r) => !r.paid)
+    .reduce((s, r) => s + r.amount, 0);
 
   const openNew = () => {
     setEditingId(null);
@@ -198,6 +229,8 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
         ...payload,
         id: editingId,
         startDate: existing?.startDate ?? payload.startDate,
+        firstPaymentAmount: existing?.firstPaymentAmount,
+        kmhBillingMonths: existing?.kmhBillingMonths,
       });
     } else {
       onAdd(payload);
@@ -205,68 +238,260 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     setSheetOpen(false);
   };
 
+  const handleAddReceivable = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = parseFloat(recAmount);
+    if (!recPerson.trim() || Number.isNaN(amt) || amt <= 0) return;
+    onAddReceivable?.({
+      person: recPerson.trim(),
+      amount: amt,
+      date: new Date().toISOString().slice(0, 10),
+      note: recNote.trim() || undefined,
+      paid: false,
+    });
+    setRecPerson('');
+    setRecAmount('');
+    setRecNote('');
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Kredi, KMH & Taksit
+            Borçlarım & Alacaklarım
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Faizli banka kredileri (KKDF+BSMV), KMH borçları ve yapılandırmalar
+            Kredi, KMH, KK yapılandırmaları, banka nakdin ve alacakların tek ekranda
           </p>
         </div>
+        {viewTab === 'debts' && (
+          <button
+            type="button"
+            onClick={openNew}
+            className="inline-flex items-center gap-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-600/20 transition-all active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+            Kredi / KMH Ekle
+          </button>
+        )}
+      </div>
+
+      {/* Borçlarım | Nakit & Alacaklarım Switcher */}
+      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/80 dark:bg-white/[0.06] p-1">
         <button
           type="button"
-          onClick={openNew}
-          className="inline-flex items-center gap-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-600/20 transition-all active:scale-95"
+          onClick={() => setViewTab('debts')}
+          className={`rounded-xl py-2 text-xs font-bold transition-all ${
+            viewTab === 'debts'
+              ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
+              : 'text-slate-600 dark:text-slate-300'
+          }`}
         >
-          <Plus className="h-4 w-4" />
-          Kredi / KMH Ekle
+          Borçlarım ({installments.filter((i) => i.active).length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewTab('receivables')}
+          className={`rounded-xl py-2 text-xs font-bold transition-all ${
+            viewTab === 'receivables'
+              ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
+              : 'text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          Nakit & Alacaklarım ({receivables.filter((r) => !r.paid).length})
         </button>
       </div>
 
-      {/* 3-Card Debt Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-500/20 via-amber-500/10 to-orange-500/5 border border-amber-500/30 p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-600 dark:text-amber-200/80 uppercase tracking-wider">
-              Kalan Anapara + KMH
-            </span>
-            <CreditCard className="h-4 w-4 text-amber-500" />
+      {viewTab === 'receivables' ? (
+        <div className="space-y-4">
+          <section className="glass-card rounded-3xl p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Vadesiz Banka Nakit Bakiyen
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Vadesiz hesaplarındaki güncel toplam pozitif nakit (İş Bankası + Garanti vb.)
+                </p>
+              </div>
+              <span className="text-lg font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0">
+                +{formatCurrency(cashBalance)}
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <MoneyInput value={cashEdit} onChange={setCashEdit} suffix="₺" />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const val = parseFloat(cashEdit);
+                  if (!Number.isNaN(val) && val >= 0) onUpdateCashBalance?.(val);
+                }}
+                className="rounded-2xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white shrink-0"
+              >
+                Güncelle
+              </button>
+            </div>
+          </section>
+
+          <form onSubmit={handleAddReceivable} className="glass-card rounded-3xl p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Yeni Alacak Ekle (Sana Borcu Olan Kişi)
+              </h2>
+              <span className="text-xs font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0">
+                Açık: +{formatCurrency(openReceivablesTotal)}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                required
+                placeholder="Kişi adı (Örn: Ahmet Yılmaz)"
+                value={recPerson}
+                onChange={(e) => setRecPerson(e.target.value)}
+                className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <MoneyInput value={recAmount} onChange={setRecAmount} required suffix="₺" />
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="Not (İsteğe bağlı — örn: Elden borç verildi)"
+                value={recNote}
+                onChange={(e) => setRecNote(e.target.value)}
+                className="flex-1 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 rounded-2xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-xs font-bold text-white shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" /> Ekle
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-2.5">
+            {receivables.length === 0 ? (
+              <div className="glass-card rounded-3xl p-8 text-center">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Henüz kayıtlı alacağın yok. Birinden geri alacağın para varsa yukarıdan ekleyebilirsin; Ana Ekrandaki &ldquo;Nakit & Alacakların&rdquo; kartına otomatik yansır.
+                </p>
+              </div>
+            ) : (
+              receivables.map((rec) => (
+                <div
+                  key={rec.id}
+                  className={`glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 ${
+                    rec.paid ? 'opacity-55' : ''
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p
+                      className={`text-sm font-bold text-slate-900 dark:text-white truncate ${
+                        rec.paid ? 'line-through' : ''
+                      }`}
+                    >
+                      {rec.person}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {rec.date}
+                      {rec.note ? ` • ${rec.note}` : ''}
+                      {rec.paid ? ' • Tahsil edildi' : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-sm font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 mr-1">
+                      +{formatCurrency(rec.amount)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onToggleReceivablePaid?.(rec.id)}
+                      className="rounded-xl p-1.5 text-emerald-500 hover:bg-emerald-500/10"
+                      title={rec.paid ? 'Açık yap' : 'Tahsil edildi işaretle'}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteReceivable?.(rec.id)}
+                      className="rounded-xl p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
-          <p className="mt-1.5 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
-            {formatCurrency(remainingPrincipal)}
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Risk Merkezi anapara özeti
-          </p>
         </div>
+      ) : (
+        <>
+          {/* 3-Card Debt Summary */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-500/20 via-amber-500/10 to-orange-500/5 border border-amber-500/30 p-4 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-600 dark:text-amber-200/80 uppercase tracking-wider">
+                  Faiz Dahil Toplam Borç
+                </span>
+                <CreditCard className="h-4 w-4 text-amber-500" />
+              </div>
+              <p className="mt-1.5 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+                {formatCurrency(remainingDebt)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Tüm kalan taksitler + 3 KMH
+              </p>
+            </div>
 
-        <div className="glass-card rounded-3xl p-4">
-          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-            Faiz Dahil Kalan Ödeme
-          </span>
-          <p className="mt-1.5 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
-            {formatCurrency(remainingDebt)}
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Tüm kalan taksitler + KMH
-          </p>
-        </div>
+            <div className="glass-card rounded-3xl p-4">
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Kalan Anapara + KMH
+              </span>
+              <p className="mt-1.5 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+                {formatCurrency(remainingPrincipal)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Güncel banka ekstre anaparası
+              </p>
+            </div>
 
-        <div className="glass-card rounded-3xl p-4">
-          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-            Bu Ayki Toplam Yük
-          </span>
-          <p className="mt-1.5 text-2xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
-            {formatCurrency(monthlyTotal)}
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Taksitler + aylık KMH faizi
-          </p>
-        </div>
-      </div>
+            <div className="glass-card rounded-3xl p-4">
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Önümüzdeki Ay Yükü
+              </span>
+              <p className="mt-1.5 text-2xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
+                {formatCurrency(monthlyTotal)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                O ayki aktif taksit + KMH faizi
+              </p>
+            </div>
+          </div>
+
+          {/* 3-Type Debt Breakdown Strip */}
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-2xl bg-rose-500/10 border border-rose-500/20 px-2.5 py-2">
+              <p className="text-[10px] font-bold text-rose-600 dark:text-rose-300">KMH Borcu</p>
+              <p className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                {formatCurrency(kmhDebtTotal)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-2">
+              <p className="text-[10px] font-bold text-indigo-600 dark:text-indigo-300">Bireysel Kredi</p>
+              <p className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                {formatCurrency(loanDebtTotal)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/20 px-2.5 py-2">
+              <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">KK Yapılandırma</p>
+              <p className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                {formatCurrency(ccYapDebtTotal)}
+              </p>
+            </div>
+          </div>
 
       {/* Loan / KMH List */}
       <div className="space-y-3">
@@ -289,6 +514,10 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
             if (isKmh) {
               const limit = inst.kmhLimit || inst.totalAmount;
               const usagePct = limit > 0 ? Math.min(100, Math.round((inst.totalAmount / limit) * 100)) : 100;
+              const isQuarterlyKmh = Boolean(inst.kmhBillingMonths && inst.kmhBillingMonths.length > 0);
+              const quarterlyAmt = isQuarterlyKmh
+                ? monthly * (12 / inst.kmhBillingMonths!.length)
+                : monthly;
 
               return (
                 <div
@@ -316,10 +545,21 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                           )}
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                          Aylık faiz:{' '}
-                          <span className="font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">
-                            {formatCurrency(monthly)}/ay
-                          </span>
+                          {isQuarterlyKmh ? (
+                            <>
+                              3 ayda bir ({inst.kmhBillingMonths!.join(', ')}. ay):{' '}
+                              <span className="font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                                {formatCurrency(quarterlyAmt)}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              Aylık faiz:{' '}
+                              <span className="font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                                {formatCurrency(monthly)}/ay
+                              </span>
+                            </>
+                          )}
                           {hasInterest ? ` • %${String(inst.interestRate).replace('.', ',')}` : ''}
                         </p>
                       </div>
@@ -496,6 +736,8 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
           })
         )}
       </div>
+        </>
+      )}
 
       {/* Bottom Sheet Modal */}
       <BottomSheet

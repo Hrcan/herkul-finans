@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   CalendarRange,
+  ChevronDown,
+  ChevronRight,
   PieChart,
   Repeat,
   SlidersHorizontal,
@@ -46,6 +48,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
   const [extraIncome, setExtraIncome] = useState(0);
   const [extraExpense, setExtraExpense] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
 
   const forecast = useMemo(
     () => generateForecast(state, horizon, extraIncome, extraExpense),
@@ -607,61 +610,164 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
         </section>
       </div>
 
-      {/* Zero-Horizontal-Scroll Month-by-Month Projection List */}
+      {/* Expandable Month-by-Month Itemized Payment Schedule */}
       <section className="glass-card rounded-3xl p-5">
-        <div className="flex items-center justify-between mb-3.5">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            Ay Ay Nakit Akışı
-          </h2>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
-            Aylık Net / Kümülatif
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Ay Ay Ödeme & Borç Takvimi
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Hangi ayda nereye ne ödeyeceğini görmek için aya dokun
+            </p>
+          </div>
+          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+            {forecast.totalAnnualIncome === 0 ? 'Aylık Toplam Borç' : 'Net / Kümülatif'}
           </span>
         </div>
 
-        <div className="space-y-2">
-          {forecast.months.map((m) => (
-            <div
-              key={m.label}
-              className="rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] px-3.5 py-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                  {m.label}
-                </span>
-                <div className="text-right tabular-nums whitespace-nowrap">
-                  <span
-                    className={`text-sm font-extrabold ${
-                      m.net >= 0
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-rose-600 dark:text-rose-400'
-                    }`}
-                  >
-                    {m.net >= 0 ? '+' : ''}
-                    {formatCurrency(m.net)}
-                  </span>
-                  <span className="ml-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    ({m.cumulative >= 0 ? '+' : ''}
-                    {formatCurrency(m.cumulative)})
-                  </span>
-                </div>
-              </div>
+        <div className="space-y-2.5">
+          {forecast.months.map((m, idx) => {
+            const isExpanded =
+              expandedMonth === null ? idx === 0 : expandedMonth === m.monthKey;
+            const obligationOnly = forecast.totalAnnualIncome === 0;
+            return (
+              <div
+                key={m.monthKey}
+                className="rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] overflow-hidden border border-transparent hover:border-emerald-500/25 transition-colors"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedMonth(isExpanded ? '__none__' : m.monthKey)
+                  }
+                  className="w-full px-3.5 py-3 text-left"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isExpanded ? (
+                        <ChevronDown className="h-4 w-4 text-emerald-500 shrink-0" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                      )}
+                      <span className="text-sm font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
+                        {m.label}
+                      </span>
+                      <span className="rounded-md bg-slate-200/80 dark:bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                        {m.items.length} kalem
+                      </span>
+                    </div>
+                    <div className="text-right tabular-nums whitespace-nowrap">
+                      {obligationOnly ? (
+                        <span className="text-sm font-extrabold text-amber-600 dark:text-amber-400">
+                          {formatCurrency(m.totalOutflow)}
+                        </span>
+                      ) : (
+                        <>
+                          <span
+                            className={`text-sm font-extrabold ${
+                              m.net >= 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {m.net >= 0 ? '+' : ''}
+                            {formatCurrency(m.net)}
+                          </span>
+                          <span className="ml-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            ({m.cumulative >= 0 ? '+' : ''}
+                            {formatCurrency(m.cumulative)})
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
 
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                <span>Gelir: {formatCurrency(m.income)}</span>
-                <span>Gider+Abn: {formatCurrency(m.fixedExpenses + m.subscriptions)}</span>
-                {m.installments > 0 && (
-                  <span className="text-amber-600 dark:text-amber-400 font-medium">
-                    Kredi/Taksit: {formatCurrency(m.installments)}
-                  </span>
-                )}
-                {m.finishingInstallments.length > 0 && (
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    🎉 Taksit bitiyor
-                  </span>
+                  <div className="mt-1.5 pl-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {!obligationOnly && (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                        Gelir: {formatCurrency(m.income)}
+                      </span>
+                    )}
+                    {m.loanPayments > 0 && (
+                      <span>Kredi: {formatCurrency(m.loanPayments)}</span>
+                    )}
+                    {m.ccPayments > 0 && (
+                      <span className="text-amber-600 dark:text-amber-400 font-medium">
+                        KK/Yap: {formatCurrency(m.ccPayments)}
+                      </span>
+                    )}
+                    {m.kmhInterest > 0 && (
+                      <span className="text-rose-600 dark:text-rose-400 font-medium">
+                        KMH: {formatCurrency(m.kmhInterest)}
+                      </span>
+                    )}
+                    <span>
+                      Abn+Fat: {formatCurrency(m.subscriptions + m.fixedExpenses)}
+                    </span>
+                    {m.finishingInstallments.length > 0 && (
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                        🎉 {m.finishingInstallments.length} borç bitiyor
+                      </span>
+                    )}
+                  </div>
+                </button>
+
+                {isExpanded && (
+                  <div className="border-t border-slate-200/70 dark:border-white/[0.06] bg-white/60 dark:bg-black/20 px-3.5 py-3 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300 pb-1">
+                      <span>{m.label} Ödenecek Kalemler (Gün Sırasıyla)</span>
+                      <span className="tabular-nums text-amber-600 dark:text-amber-400">
+                        Toplam: {formatCurrency(m.totalOutflow)}
+                      </span>
+                    </div>
+                    {m.items.map((it) => (
+                      <div
+                        key={it.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] px-2.5 py-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-6 shrink-0 text-center rounded-md bg-slate-200/90 dark:bg-white/[0.08] py-0.5 text-[10px] font-extrabold tabular-nums text-slate-700 dark:text-slate-200">
+                            {String(it.day).padStart(2, '0')}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {it.title}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              {it.bankName && (
+                                <span className="rounded bg-sky-500/15 px-1.5 py-0.2 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                                  🏦 {it.bankName}
+                                </span>
+                              )}
+                              {it.badge && (
+                                <span
+                                  className={`rounded px-1.5 py-0.2 text-[10px] font-bold ${
+                                    it.kind === 'kmh'
+                                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                                      : it.kind === 'cc'
+                                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                      : it.kind === 'loan'
+                                      ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                                      : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  {it.badge}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-extrabold tabular-nums text-slate-900 dark:text-white shrink-0">
+                          {formatCurrency(it.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
         </>

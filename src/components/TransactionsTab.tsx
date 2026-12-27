@@ -255,39 +255,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [transactions]);
 
-  // Accurate recurring vs one-time summaries (never mix 12-month one-time history into "Aylık Ort. Gider")
-  const summaryStats = useMemo(() => {
-    let recurringIncome = 0;
-    let recurringExpense = 0;
-    let oneTimeIncome = 0;
-    let oneTimeExpense = 0;
-    let oneTimeExpenseCount = 0;
-
-    for (const tx of transactions) {
-      const freq = getTransactionFrequency(tx);
-      if (freq === 'once') {
-        if (tx.type === 'income') {
-          oneTimeIncome += tx.amount;
-        } else {
-          oneTimeExpense += tx.amount;
-          oneTimeExpenseCount += 1;
-        }
-      } else {
-        const monthly = transactionMonthlyEquivalent(tx);
-        if (tx.type === 'income') recurringIncome += monthly;
-        else recurringExpense += monthly;
-      }
-    }
-
-    return {
-      recurringIncome,
-      recurringExpense,
-      oneTimeIncome,
-      oneTimeExpense,
-      oneTimeExpenseCount,
-    };
-  }, [transactions]);
-
   // Base filtered transactions (type + month + search) BEFORE category chip selection
   const baseFiltered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -358,12 +325,19 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
   const filteredTotals = useMemo(() => {
     let inc = 0;
+    let salaryInc = 0;
     let exp = 0;
     for (const tx of filtered) {
-      if (tx.type === 'income') inc += tx.amount;
-      else exp += tx.amount;
+      if (tx.type === 'income') {
+        inc += tx.amount;
+        if (tx.category === 'Maaş' || tx.category === 'Prim / İkramiye') {
+          salaryInc += tx.amount;
+        }
+      } else {
+        exp += tx.amount;
+      }
     }
-    return { inc, exp };
+    return { inc, salaryInc, exp };
   }, [filtered]);
 
   const hasActiveSubFilter =
@@ -536,37 +510,41 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         <InternalTransfersView transfers={internalTransfers} />
       ) : (
         <>
-          {/* Accurate Summary Strip: Recurring Monthly vs One-Time Total */}
+          {/* Clear Selected-Period Summary Strip */}
       <div className="grid grid-cols-2 gap-3">
         <div className="glass-card rounded-3xl p-4">
           <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            Düzenli Aylık Gelir
+            {selectedMonth === 'ALL' ? 'Tüm Dönem Giriş' : `${formatMonthKeyTR(selectedMonth)} Giriş`}
           </p>
           <p className="mt-1 text-lg sm:text-xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {summaryStats.recurringIncome > 0 ? '+' : ''}
-            {formatCurrency(summaryStats.recurringIncome)}
+            +{formatCurrency(filteredTotals.inc)}
           </p>
-          {summaryStats.oneTimeIncome > 0 ? (
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-              Tek seferlik: +{formatCurrency(summaryStats.oneTimeIncome)}
-            </p>
-          ) : (
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Aylık sabit gelirler
-            </p>
-          )}
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            {filteredTotals.salaryInc > 0
+              ? `Maaş/Prim: +${formatCurrency(filteredTotals.salaryInc)}`
+              : `${filtered.filter((t) => t.type === 'income').length} giriş kaydı`}
+          </p>
         </div>
 
         <div className="glass-card rounded-3xl p-4">
           <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            Düzenli Aylık Gider
+            {selectedMonth === 'ALL' ? 'Tüm Dönem Çıkış' : `${formatMonthKeyTR(selectedMonth)} Çıkış`}
           </p>
           <p className="mt-1 text-lg sm:text-xl font-extrabold tabular-nums text-rose-600 dark:text-rose-400">
-            {summaryStats.recurringExpense > 0 ? '-' : ''}
-            {formatCurrency(summaryStats.recurringExpense)}
+            -{formatCurrency(filteredTotals.exp)}
           </p>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            Tek seferlik ({summaryStats.oneTimeExpenseCount}): -{formatCurrency(summaryStats.oneTimeExpense)}
+            Net:{' '}
+            <strong
+              className={
+                filteredTotals.inc - filteredTotals.exp >= 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }
+            >
+              {filteredTotals.inc - filteredTotals.exp >= 0 ? '+' : ''}
+              {formatCurrency(filteredTotals.inc - filteredTotals.exp)}
+            </strong>
           </p>
         </div>
       </div>

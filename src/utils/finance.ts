@@ -156,10 +156,40 @@ export function installmentRemainingPrincipal(inst: Installment): number {
   return (inst.totalAmount * (powN - powK)) / (powN - 1);
 }
 
+export function kmhPaymentForCalendarMonth(inst: Installment, calendarMonth1To12: number): number {
+  if (inst.loanType !== 'kmh') return 0;
+  const monthlyEq = installmentMonthlyPayment(inst);
+  if (inst.kmhBillingMonths && inst.kmhBillingMonths.length > 0) {
+    if (!inst.kmhBillingMonths.includes(calendarMonth1To12)) return 0;
+    return monthlyEq * (12 / inst.kmhBillingMonths.length);
+  }
+  return monthlyEq;
+}
+
 export function totalInstallmentsMonthlyTRY(installments: Installment[]): number {
+  const now = new Date();
+  const startOffset = now.getDate() >= 20 ? 1 : 0;
+  const target = new Date(now.getFullYear(), now.getMonth() + startOffset, 1);
+  const targetKey = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}`;
+  const targetMonth1To12 = target.getMonth() + 1;
+
   return installments
     .filter((i) => i.active && (i.loanType === 'kmh' || installmentRemainingMonths(i) > 0))
-    .reduce((sum, i) => sum + installmentMonthlyPayment(i), 0);
+    .reduce((sum, i) => {
+      if (i.loanType === 'kmh') {
+        return sum + kmhPaymentForCalendarMonth(i, targetMonth1To12);
+      }
+      if (i.firstPaymentMonth && targetKey < i.firstPaymentMonth) {
+        return sum;
+      }
+      return sum + installmentPaymentForStep(i, 0);
+    }, 0);
+}
+
+export function totalReceivablesOpenTRY(state: FinanceState): number {
+  return (state.receivables ?? [])
+    .filter((r) => !r.paid)
+    .reduce((sum, r) => sum + r.amount, 0);
 }
 
 export function totalInstallmentsRemainingDebt(installments: Installment[]): number {
@@ -211,6 +241,8 @@ export function getExcludedGroupIds(state: FinanceState): Set<string> {
 export function getMonthlySummary(state: FinanceState, monthKey: string) {
   let recurringIncome = 0;
   let oneTimeIncome = 0;
+  let salaryIncome = 0;
+  let otherIncome = 0;
   let recurringExpenses = 0;
   let oneTimeExpenses = 0;
 
@@ -230,6 +262,11 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
       if (txMonth !== monthKey) continue;
       if (t.type === 'income') {
         oneTimeIncome += t.amount;
+        if (t.category === 'Maaş' || t.category === 'Prim / İkramiye') {
+          salaryIncome += t.amount;
+        } else {
+          otherIncome += t.amount;
+        }
       } else {
         oneTimeExpenses += t.amount;
         if (
@@ -249,8 +286,13 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
     } else {
       if (txMonth > monthKey) continue;
       const monthlyEq = transactionMonthlyEquivalent(t);
-      if (t.type === 'income') recurringIncome += monthlyEq;
-      else recurringExpenses += monthlyEq;
+      if (t.type === 'income') {
+        recurringIncome += monthlyEq;
+        if (t.category === 'Maaş' || t.category === 'Prim / İkramiye') salaryIncome += monthlyEq;
+        else otherIncome += monthlyEq;
+      } else {
+        recurringExpenses += monthlyEq;
+      }
     }
   }
 
@@ -285,6 +327,8 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
     income,
     recurringIncome,
     oneTimeIncome,
+    salaryIncome,
+    otherIncome,
     directExpenses,
     recurringExpenses,
     oneTimeExpenses,
@@ -395,17 +439,32 @@ export function guessSubscriptionCategory(name: string): string | null {
   return null;
 }
 
+export interface ForecastMonthItem {
+  id: string;
+  day: number;
+  title: string;
+  bankName?: string;
+  amount: number;
+  kind: 'loan' | 'cc' | 'kmh' | 'sub' | 'bill';
+  badge?: string;
+}
+
 export interface ForecastMonth {
   index: number;
+  monthKey: string;
   label: string;
   income: number;
   fixedExpenses: number;
   subscriptions: number;
   installments: number;
+  loanPayments: number;
+  ccPayments: number;
+  kmhInterest: number;
   totalOutflow: number;
   net: number;
   cumulative: number;
   finishingInstallments: string[];
+  items: ForecastMonthItem[];
 }
 
 export interface ForecastResult {
@@ -457,11 +516,27 @@ export function generateForecast(
     const d = new Date(now.getFullYear(), now.getMonth() + startOffset + i, 1);
     const y = d.getFullYear();
     const m = d.getMonth();
-    const monthKey = `${y}-${String(m + 1).padStart(2, '0')}`;
+    const month1To12 = m + 1;
+    const monthKey = `${y}-${String(month1To12).padStart(2, '0')}`;
     const label = `${MONTH_NAMES_TR[m]} ${String(y).slice(-2)}`;
 
     let monthIncome = extraMonthlyIncome;
     let monthExpense = extraMonthlyExpense;
+    let loanPayments = 0;
+    let ccPayments = 0;
+    let kmhInterest = 0;
+    const items: ForecastMonthItem[] = [];
+
+    if (extraMonthlyExpense > 0) {
+      items.push({
+        id: `sim-exp-${monthKey}`,
+        day: 15,
+        title: 'Simülatör Ek Aylık Gider',
+        amount: extraMonthlyExpense,
+        kind: 'bill',
+        badge: 'Simülasyon',
+      });
+    }
 
     for (const tx of state.transactions) {
       if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
@@ -478,55 +553,122 @@ export function generateForecast(
           ) {
             continue;
           }
-          monthExpense += tx.amount;
+          const day = parseInt(tx.date.slice(8, 10), 10) || 1;
+          const isCC = tx.category === 'Kredi Kartı / Yapılandırma';
+          if (isCC) {
+            ccPayments += tx.amount;
+          } else {
+            monthExpense += tx.amount;
+          }
+          items.push({
+            id: `tx-${tx.id}-${monthKey}`,
+            day,
+            title: tx.title,
+            bankName: tx.bankName,
+            amount: tx.amount,
+            kind: isCC ? 'cc' : 'bill',
+            badge: getTransactionFrequency(tx) === 'once' ? 'Tek Seferlik' : 'Sabit Fatura',
+          });
         }
       }
     }
 
-    let instPayment = 0;
+    for (const sub of state.subscriptions) {
+      if (!sub.active) continue;
+      const amt = subscriptionMonthlyTRY(sub, state.settings.rates);
+      items.push({
+        id: `sub-${sub.id}-${monthKey}`,
+        day: sub.billingDay,
+        title: sub.name,
+        bankName: sub.bankName,
+        amount: amt,
+        kind: 'sub',
+        badge: 'Abonelik',
+      });
+    }
+
     const finishingInstallments: string[] = [];
 
     for (const inst of state.installments) {
       if (!inst.active) continue;
-      const rem = installmentRemainingMonths(inst);
+      const payDay = inst.paymentDay ?? (parseInt(inst.startDate.slice(8, 10), 10) || 1);
       if (inst.loanType === 'kmh') {
-        instPayment += installmentMonthlyPayment(inst);
+        const kmhAmt = kmhPaymentForCalendarMonth(inst, month1To12);
+        if (kmhAmt > 0) {
+          kmhInterest += kmhAmt;
+          items.push({
+            id: `kmh-${inst.id}-${monthKey}`,
+            day: payDay,
+            title: inst.title,
+            bankName: inst.bankName,
+            amount: kmhAmt,
+            kind: 'kmh',
+            badge:
+              inst.kmhBillingMonths && inst.kmhBillingMonths.length > 0
+                ? '3 Aylık KMH Faizi'
+                : 'Aylık KMH Faizi',
+          });
+        }
         continue;
       }
+
+      const rem = installmentRemainingMonths(inst);
       if (rem <= 0) continue;
+      let activeIdx = -1;
       if (inst.firstPaymentMonth) {
         if (monthKey < inst.firstPaymentMonth) continue;
         const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
-        const activeIdx = (y - fy) * 12 + (m - (fm - 1));
-        if (activeIdx >= 0 && activeIdx < rem) {
-          instPayment += installmentPaymentForStep(inst, activeIdx);
-          if (activeIdx === rem - 1) {
-            finishingInstallments.push(inst.title);
-          }
-        }
-      } else if (i < rem) {
-        instPayment += installmentPaymentForStep(inst, i);
-        if (i === rem - 1) {
+        activeIdx = (y - fy) * 12 + (m - (fm - 1));
+      } else {
+        activeIdx = i;
+      }
+
+      if (activeIdx >= 0 && activeIdx < rem) {
+        const amt = installmentPaymentForStep(inst, activeIdx);
+        const isCC = inst.category === 'Kredi Kartı / Yapılandırma';
+        if (isCC) ccPayments += amt;
+        else loanPayments += amt;
+
+        const installmentNo = inst.paidMonths + activeIdx + 1;
+        items.push({
+          id: `inst-${inst.id}-${monthKey}`,
+          day: payDay,
+          title: inst.title,
+          bankName: inst.bankName,
+          amount: amt,
+          kind: isCC ? 'cc' : 'loan',
+          badge: `${installmentNo}/${inst.totalMonths} Taksit`,
+        });
+
+        if (activeIdx === rem - 1) {
           finishingInstallments.push(inst.title);
         }
       }
     }
 
+    items.sort((a, b) => a.day - b.day || b.amount - a.amount);
+
+    const instPayment = loanPayments + ccPayments + kmhInterest;
     const totalOutflow = monthExpense + monthlySubs + instPayment;
     const net = monthIncome - totalOutflow;
     cumulative += net;
 
     months.push({
       index: i + 1,
+      monthKey,
       label,
       income: monthIncome,
       fixedExpenses: monthExpense,
       subscriptions: monthlySubs,
       installments: instPayment,
+      loanPayments,
+      ccPayments,
+      kmhInterest,
       totalOutflow,
       net,
       cumulative,
       finishingInstallments,
+      items,
     });
   }
 
@@ -568,52 +710,27 @@ const SLICE_COLORS = [
 export function getAnnualCategoryBreakdown(state: FinanceState): CategorySlice[] {
   // Strictly breakdown of the UPCOMING 12-month obligations (exact match with generateForecast(state, 12))
   const map = new Map<string, number>();
-  const now = new Date();
-  const startOffset = now.getDate() >= 20 ? 1 : 0;
-  const excludedGroupIds = getExcludedGroupIds(state);
+  const f12 = generateForecast(state, 12);
 
-  for (let i = 0; i < 12; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() + startOffset + i, 1);
-    const y = d.getFullYear();
-    const m = d.getMonth();
-    const monthKey = `${y}-${String(m + 1).padStart(2, '0')}`;
-
-    for (const tx of state.transactions) {
-      if (tx.type !== 'expense') continue;
-      if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
-      if (!occursInMonth(tx, y, m)) continue;
-      const label = tx.category === 'Faturalar' ? 'Sabit Faturalar' : tx.category;
-      map.set(label, (map.get(label) ?? 0) + tx.amount);
+  for (const m of f12.months) {
+    if (m.loanPayments > 0) {
+      map.set('Bireysel Krediler', (map.get('Bireysel Krediler') ?? 0) + m.loanPayments);
     }
-
-    for (const inst of state.installments) {
-      if (!inst.active) continue;
-      if (inst.loanType === 'kmh') {
-        map.set('KMH Faiz Yükü', (map.get('KMH Faiz Yükü') ?? 0) + installmentMonthlyPayment(inst));
-        continue;
-      }
-      const rem = installmentRemainingMonths(inst);
-      if (rem <= 0) continue;
-      const bucket =
-        inst.category === 'Kredi Kartı / Yapılandırma'
-          ? 'Kredi Kartı Yapılandırma'
-          : 'Bireysel Krediler';
-      if (inst.firstPaymentMonth) {
-        if (monthKey < inst.firstPaymentMonth) continue;
-        const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
-        const activeIdx = (y - fy) * 12 + (m - (fm - 1));
-        if (activeIdx >= 0 && activeIdx < rem) {
-          map.set(bucket, (map.get(bucket) ?? 0) + installmentPaymentForStep(inst, activeIdx));
-        }
-      } else if (i < rem) {
-        map.set(bucket, (map.get(bucket) ?? 0) + installmentPaymentForStep(inst, i));
-      }
+    if (m.ccPayments > 0) {
+      map.set(
+        'Kredi Kartı & Yapılandırma',
+        (map.get('Kredi Kartı & Yapılandırma') ?? 0) + m.ccPayments
+      );
     }
-  }
-
-  const annualSubs = totalSubscriptionsYearlyTRY(state.subscriptions, state.settings.rates);
-  if (annualSubs > 0) {
-    map.set('Abonelikler', (map.get('Abonelikler') ?? 0) + annualSubs);
+    if (m.kmhInterest > 0) {
+      map.set('KMH Faiz Yükü', (map.get('KMH Faiz Yükü') ?? 0) + m.kmhInterest);
+    }
+    if (m.subscriptions > 0) {
+      map.set('Abonelikler', (map.get('Abonelikler') ?? 0) + m.subscriptions);
+    }
+    if (m.fixedExpenses > 0) {
+      map.set('Sabit Faturalar', (map.get('Sabit Faturalar') ?? 0) + m.fixedExpenses);
+    }
   }
 
   const total = Array.from(map.values()).reduce((s, v) => s + v, 0);

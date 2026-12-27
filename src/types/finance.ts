@@ -70,8 +70,19 @@ export interface Installment {
   firstPaymentMonth?: string; // Optional YYYY-MM for delayed first installment
   firstPaymentAmount?: number; // Optional different first installment amount (e.g. broken period interest)
   customMonthlyPayment?: number; // Optional fixed installment payment override
+  kmhBillingMonths?: number[]; // Optional 1..12 billing months for quarterly KMH interest (e.g. [1, 4, 7, 10])
   category: string;
   active: boolean;
+}
+
+export interface Receivable {
+  id: string;
+  person: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  dueDate?: string; // Optional expected repayment date
+  note?: string;
+  paid: boolean;
 }
 
 export interface ExchangeRates {
@@ -129,6 +140,8 @@ export interface FinanceState {
   internalTransfers?: InternalTransfer[];
   creditCardExpenses?: CreditCardExpense[];
   paymentGroups?: PaymentGroup[];
+  receivables?: Receivable[];
+  cashBalance?: number; // Current positive cash in checking accounts (e.g. İş + Garanti)
   settings: AppSettings;
 }
 

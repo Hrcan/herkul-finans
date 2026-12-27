@@ -25,6 +25,7 @@ import {
   getTransactionFrequency,
   subscriptionMonthlyTRY,
   subscriptionYearlyTRY,
+  totalReceivablesOpenTRY,
 } from '../utils/finance';
 import { hasSampleRecords } from '../utils/storage';
 import { PaymentCalendar } from './PaymentCalendar';
@@ -46,6 +47,24 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const isPositive = summary.netBalance >= 0;
 
   const hasSampleData = hasSampleRecords(state);
+
+  const openReceivables = useMemo(() => totalReceivablesOpenTRY(state), [state]);
+  const cashBalance = state.cashBalance ?? 0;
+  const nextMonthForecast = forecast12.months[0];
+  const upcomingOneTimeCC = useMemo(
+    () =>
+      state.transactions
+        .filter(
+          (t) =>
+            t.type === 'expense' &&
+            t.category === 'Kredi Kartı / Yapılandırma' &&
+            getTransactionFrequency(t) === 'once' &&
+            t.date.slice(0, 7) > monthKey
+        )
+        .reduce((s, t) => s + t.amount, 0),
+    [state.transactions, monthKey]
+  );
+  const grandTotalDebt = summary.installmentsRemainingDebt + upcomingOneTimeCC;
 
   const savingsRate =
     summary.income > 0 ? Math.round((summary.netBalance / summary.income) * 100) : 0;
@@ -147,7 +166,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <p className="mt-1 text-xs text-slate-300/80">
               {summary.hasActualRecordedStatement ? (
                 <>
-                  Gerçekleşen banka hareketleri özeti (Son 12 Ay mizanıyla birebir mutabık).
+                  Bu ay hesaba giren tüm paralar ve tüm çıkışların gerçek net farkı.
                 </>
               ) : summary.oneTimeExpenses > 0 && summary.recurringIncome > 0 ? (
                 <>
@@ -229,22 +248,27 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
         {/* Income & Outflow Bottom Row */}
         <div className="relative mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-400/15 text-emerald-300">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-400/15 text-emerald-300">
               <ArrowDownLeft className="h-5 w-5" />
             </div>
-            <div>
-              <p className="text-[11px] text-slate-300/80">Bu Ay Gelir</p>
+            <div className="min-w-0">
+              <p className="text-[11px] text-slate-300/80">Bu Ay Toplam Giriş</p>
               <p className="text-base font-bold tabular-nums text-white">
                 {formatCurrency(summary.income)}
               </p>
+              {summary.salaryIncome > 0 && summary.otherIncome > 0 && (
+                <p className="text-[10px] text-emerald-200/80 tabular-nums truncate">
+                  Maaş: {formatCurrency(summary.salaryIncome)} • Diğer: {formatCurrency(summary.otherIncome)}
+                </p>
+              )}
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-400/15 text-rose-300">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-400/15 text-rose-300">
               <ArrowUpRight className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-[11px] text-slate-300/80">Bu Ay Toplam Çıkış</p>
               <p className="text-base font-bold tabular-nums text-white">
                 {formatCurrency(summary.totalOutflow)}
@@ -253,6 +277,62 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Clear 3-Card Net Position Strip: Total Debt | Cash & Receivables | Next Month Payment */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigate('installments')}
+          className="text-left rounded-3xl p-4 border border-rose-500/25 bg-gradient-to-br from-rose-500/10 to-amber-500/5 hover:border-rose-500/45 transition-all"
+        >
+          <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-300">
+            Toplam Borcun
+          </p>
+          <p className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+            {formatCurrency(grandTotalDebt)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            Kredi + KK Yapılandırma + KMH
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('installments')}
+          className="text-left rounded-3xl p-4 border border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 to-teal-500/5 hover:border-emerald-500/45 transition-all"
+        >
+          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-300">
+            Nakit & Alacakların
+          </p>
+          <p className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+            +{formatCurrency(cashBalance + openReceivables)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            Banka: {formatCurrency(cashBalance)} • Alacak: {formatCurrency(openReceivables)}
+          </p>
+        </button>
+
+        {nextMonthForecast && (
+          <button
+            type="button"
+            onClick={() => onNavigate('forecast')}
+            className="text-left rounded-3xl p-4 border border-amber-500/30 bg-gradient-to-br from-amber-500/15 to-orange-500/5 hover:border-amber-500/50 transition-all"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                {nextMonthForecast.label} Ödemen
+              </p>
+              <ChevronRight className="h-3.5 w-3.5 text-amber-500" />
+            </div>
+            <p className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+              {formatCurrency(nextMonthForecast.totalOutflow)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {nextMonthForecast.items.length} kalem — kalem kalem görmek için tıkla
+            </p>
+          </button>
+        )}
+      </div>
 
       {/* Donut Chart + 3 Key KPI Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

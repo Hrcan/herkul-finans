@@ -171,6 +171,8 @@ export function createEmptyState(deviceName = 'Cihazım'): FinanceState {
     internalTransfers: [],
     creditCardExpenses: [],
     paymentGroups: [],
+    receivables: [],
+    cashBalance: 0,
   };
 }
 
@@ -196,6 +198,8 @@ export function loadState(): FinanceState {
       internalTransfers: Array.isArray(parsed.internalTransfers) ? parsed.internalTransfers : [],
       creditCardExpenses: Array.isArray(parsed.creditCardExpenses) ? parsed.creditCardExpenses : [],
       paymentGroups: Array.isArray(parsed.paymentGroups) ? parsed.paymentGroups : [],
+      receivables: Array.isArray(parsed.receivables) ? parsed.receivables : [],
+      cashBalance: typeof parsed.cashBalance === 'number' ? parsed.cashBalance : 0,
       settings: {
         deviceName: parsed.settings?.deviceName || fallback.settings.deviceName,
         theme: parsed.settings?.theme || 'dark',

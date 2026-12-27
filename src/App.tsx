@@ -12,7 +12,7 @@ import {
   Settings,
   Sun,
 } from 'lucide-react';
-import { FinanceState, Installment, PaymentGroup, Subscription, Transaction } from './types/finance';
+import { FinanceState, Installment, PaymentGroup, Receivable, Subscription, Transaction } from './types/finance';
 import { loadState, saveState, stripSampleData } from './utils/storage';
 import { getUpcomingRemindersSummary, setPrivacyMasking } from './utils/finance';
 import { HerkulLogo } from './components/HerkulLogo';
@@ -337,6 +337,39 @@ export default function App() {
     }));
   };
 
+  const addReceivable = (rec: Omit<Receivable, 'id'>) => {
+    setState((prev) => ({
+      ...prev,
+      receivables: [{ ...rec, id: `rec-${Date.now()}` }, ...(prev.receivables ?? [])],
+    }));
+  };
+
+  const toggleReceivablePaid = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      receivables: (prev.receivables ?? []).map((r) =>
+        r.id === id ? { ...r, paid: !r.paid } : r
+      ),
+    }));
+  };
+
+  const deleteReceivable = (id: string) => {
+    const target = (state.receivables ?? []).find((r) => r.id === id);
+    if (!target) return;
+    triggerUndoToast(`"${target.person}" alacağı silindi`, state);
+    setState((prev) => ({
+      ...prev,
+      receivables: (prev.receivables ?? []).filter((r) => r.id !== id),
+    }));
+  };
+
+  const updateCashBalance = (amount: number) => {
+    setState((prev) => ({
+      ...prev,
+      cashBalance: Math.max(0, amount),
+    }));
+  };
+
   const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: 'dashboard', label: 'Özet', icon: <LayoutDashboard className="h-[18px] w-[18px]" /> },
     { key: 'forecast', label: 'Öngörü', icon: <LineChart className="h-[18px] w-[18px]" /> },
@@ -363,7 +396,7 @@ export default function App() {
               Herkül Finans
             </p>
             <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              v2.6.0 • {state.settings.deviceName}
+              v2.7.0 • {state.settings.deviceName}
             </p>
           </div>
         </div>
@@ -431,7 +464,7 @@ export default function App() {
                     Herkül Finans
                   </span>
                   <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v2.6.0
+                    v2.7.0
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -516,10 +549,16 @@ export default function App() {
           {activeTab === 'installments' && (
             <InstallmentsTab
               installments={state.installments}
+              receivables={state.receivables ?? []}
+              cashBalance={state.cashBalance ?? 0}
               onAdd={addInstallment}
               onUpdate={updateInstallment}
               onIncrementPaid={incrementInstallmentPaid}
               onDelete={deleteInstallment}
+              onAddReceivable={addReceivable}
+              onToggleReceivablePaid={toggleReceivablePaid}
+              onDeleteReceivable={deleteReceivable}
+              onUpdateCashBalance={updateCashBalance}
             />
           )}
           {activeTab === 'settings' && (

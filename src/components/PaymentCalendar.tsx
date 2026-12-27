@@ -7,6 +7,7 @@ import {
   installmentMonthlyPayment,
   installmentPaymentForStep,
   installmentRemainingMonths,
+  kmhPaymentForCalendarMonth,
   occursInMonth,
   subscriptionMonthlyTRY,
 } from '../utils/finance';
@@ -37,6 +38,7 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
   const today = now.getDate();
 
   const [monthOffset, setMonthOffset] = useState(0);
+  const [detailScope, setDetailScope] = useState<'day' | 'month'>('day');
   const viewDate = new Date(currentYear, currentMonth + monthOffset, 1);
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -90,27 +92,43 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
 
     for (const inst of state.installments) {
       if (!inst.active) continue;
-      if (inst.loanType === 'kmh' && monthOffset < 0) continue;
+      if (inst.loanType === 'kmh') {
+        if (monthOffset < 0) continue;
+        const kmhAmt = kmhPaymentForCalendarMonth(inst, month + 1);
+        if (kmhAmt <= 0) continue;
+        const day = inst.paymentDay ?? 1;
+        pushItem(day, {
+          id: `cal-inst-${inst.id}`,
+          title:
+            inst.kmhBillingMonths && inst.kmhBillingMonths.length > 0
+              ? `${inst.title} (3 Aylık Faiz)`
+              : `${inst.title} (Aylık Faiz)`,
+          amount: kmhAmt,
+          kind: 'loan',
+          day,
+          bankName: inst.bankName,
+        });
+        continue;
+      }
+
       const rem = installmentRemainingMonths(inst);
       let payAmt = installmentMonthlyPayment(inst);
-      if (inst.loanType !== 'kmh') {
-        if (rem <= 0) continue;
-        if (inst.firstPaymentMonth && viewMonthKey < inst.firstPaymentMonth) continue;
-        if (monthOffset < 0 && inst.startDate && viewMonthKey < inst.startDate.slice(0, 7)) {
-          continue;
-        }
-        if (monthOffset >= 0) {
-          if (inst.firstPaymentMonth) {
-            const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
-            const activeIdx = (year - fy) * 12 + (month - (fm - 1));
-            if (activeIdx < 0 || activeIdx >= rem) continue;
+      if (rem <= 0) continue;
+      if (inst.firstPaymentMonth && viewMonthKey < inst.firstPaymentMonth) continue;
+      if (monthOffset < 0 && inst.startDate && viewMonthKey < inst.startDate.slice(0, 7)) {
+        continue;
+      }
+      if (monthOffset >= 0) {
+        if (inst.firstPaymentMonth) {
+          const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
+          const activeIdx = (year - fy) * 12 + (month - (fm - 1));
+          if (activeIdx < 0 || activeIdx >= rem) continue;
+          payAmt = installmentPaymentForStep(inst, activeIdx);
+        } else {
+          const activeIdx = monthOffset - startOffset;
+          if (activeIdx >= rem) continue;
+          if (activeIdx >= 0) {
             payAmt = installmentPaymentForStep(inst, activeIdx);
-          } else {
-            const activeIdx = monthOffset - startOffset;
-            if (activeIdx >= rem) continue;
-            if (activeIdx >= 0) {
-              payAmt = installmentPaymentForStep(inst, activeIdx);
-            }
           }
         }
       }
@@ -129,7 +147,12 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
       if (tx.type !== 'expense') continue;
       const freq = getTransactionFrequency(tx);
       if (freq === 'once') {
-        if (tx.category !== 'Faturalar') continue;
+        if (
+          tx.category !== 'Faturalar' &&
+          !(monthOffset > 0 && tx.category === 'Kredi Kartı / Yapılandırma')
+        ) {
+          continue;
+        }
         if (!occursInMonth(tx, year, month)) continue;
       } else {
         if (!occursInMonth(tx, year, month)) continue;
@@ -139,7 +162,7 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
         id: `cal-tx-${tx.id}`,
         title: tx.title,
         amount: tx.amount,
-        kind: 'bill',
+        kind: tx.category === 'Kredi Kartı / Yapılandırma' ? 'loan' : 'bill',
         day,
         bankName: tx.bankName,
       });
@@ -337,20 +360,79 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({ state }) => {
         </span>
       </div>
 
-      {/* Selected day details */}
+      {/* Selected day OR full month details */}
       <div className="mt-4 rounded-2xl bg-slate-100/80 dark:bg-white/[0.04] p-3.5">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
-            {effectiveSelectedDay} {MONTH_FULL_TR[month]} Ödemeleri
-          </p>
-          {selectedTotal > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div className="inline-flex rounded-xl bg-slate-200/80 dark:bg-white/[0.08] p-0.5">
+            <button
+              type="button"
+              onClick={() => setDetailScope('day')}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                detailScope === 'day'
+                  ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {effectiveSelectedDay} {MONTH_FULL_TR[month]}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDetailScope('month')}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                detailScope === 'month'
+                  ? 'bg-white dark:bg-emerald-500 text-slate-900 dark:text-slate-950 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Tüm {MONTH_FULL_TR[month]}
+            </button>
+          </div>
+          {(detailScope === 'day' ? selectedTotal : monthTotal) > 0 && (
             <span className="text-xs font-extrabold tabular-nums text-rose-600 dark:text-rose-400">
-              {formatCurrency(selectedTotal)}
+              Toplam: {formatCurrency(detailScope === 'day' ? selectedTotal : monthTotal)}
             </span>
           )}
         </div>
 
-        {selectedItems.length === 0 ? (
+        {detailScope === 'month' ? (
+          (() => {
+            const allMonthItems = Array.from(itemsByDay.entries())
+              .sort((a, b) => a[0] - b[0])
+              .flatMap(([d, list]) => list.map((it) => ({ ...it, day: d })));
+            if (allMonthItems.length === 0) {
+              return (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Bu ay için planlı ödeme görünmüyor.
+                </p>
+              );
+            }
+            return (
+              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
+                {allMonthItems.map((it) => (
+                  <div
+                    key={it.id}
+                    className="flex items-center justify-between text-xs gap-2"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 min-w-0">
+                      <span className="w-5 shrink-0 text-center rounded bg-slate-200/80 dark:bg-white/[0.08] py-0.5 text-[10px] font-extrabold tabular-nums">
+                        {String(it.day).padStart(2, '0')}
+                      </span>
+                      <span className="truncate">{it.title}</span>
+                      {it.bankName && (
+                        <span className="shrink-0 rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                          {it.bankName}
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                      {formatCurrency(it.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            );
+          })()
+        ) : selectedItems.length === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Bu güne planlı ödeme görünmüyor.
