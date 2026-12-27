@@ -193,6 +193,9 @@ public class MainActivity extends Activity {
         if (lower.endsWith(".json")) return "application/json";
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".mp3")) return "audio/mpeg";
+        if (lower.endsWith(".ogg")) return "audio/ogg";
+        if (lower.endsWith(".wav")) return "audio/wav";
         if (lower.endsWith(".woff2")) return "font/woff2";
         if (lower.endsWith(".ico")) return "image/x-icon";
         return "application/octet-stream";
