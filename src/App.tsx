@@ -52,6 +52,7 @@ export default function App() {
   const [tabHistory, setTabHistory] = useState<TabKey[]>([]);
   const [txSubTab, setTxSubTab] = useState<TxSubTab>('main');
   const [forecastMode, setForecastMode] = useState<ForecastMode>('future');
+  const [calendarInitialOffset, setCalendarInitialOffset] = useState<number | undefined>(undefined);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const [undoToast, setUndoToast] = useState<{ label: string; prev: FinanceState } | null>(null);
@@ -84,7 +85,10 @@ export default function App() {
     };
   }, []);
 
-  const setActiveTab = (next: TabKey) => {
+  const setActiveTab = (next: TabKey, monthOffset?: number) => {
+    if (next === 'calendar') {
+      setCalendarInitialOffset(monthOffset);
+    }
     if (next === activeTab) return;
     setTabHistory((prev) => [...prev.slice(-15), activeTab]);
     setActiveTabState(next);
@@ -402,7 +406,7 @@ export default function App() {
               Herkül Finans
             </p>
             <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              v2.8.0 • {state.settings.deviceName}
+              v2.8.1 • {state.settings.deviceName}
             </p>
           </div>
         </div>
@@ -470,7 +474,7 @@ export default function App() {
                     Herkül Finans
                   </span>
                   <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v2.8.0
+                    v2.8.1
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -526,11 +530,13 @@ export default function App() {
           {activeTab === 'dashboard' && (
             <DashboardTab
               state={state}
-              onNavigate={(t) => setActiveTab(t)}
+              onNavigate={(t, mo) => setActiveTab(t, mo)}
               onClearSampleData={clearSampleData}
             />
           )}
-          {activeTab === 'calendar' && <PaymentCalendar state={state} />}
+          {activeTab === 'calendar' && (
+            <PaymentCalendar state={state} initialMonthOffset={calendarInitialOffset} />
+          )}
           {activeTab === 'forecast' && (
             <ForecastTab
               state={state}
