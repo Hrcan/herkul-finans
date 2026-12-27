@@ -88,6 +88,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const isPlanned = Boolean(forecastForMonth);
   const viewIncome = forecastForMonth ? forecastForMonth.income : summary.income;
   const viewSalaryIncome = forecastForMonth ? 0 : summary.salaryIncome;
+  const viewBorrowingIncome = forecastForMonth ? 0 : summary.borrowingIncome;
   const viewOtherIncome = forecastForMonth ? 0 : summary.otherIncome;
   const viewOutflow = forecastForMonth ? forecastForMonth.totalOutflow : summary.totalOutflow;
   const viewNet = forecastForMonth ? forecastForMonth.net : summary.netBalance;
@@ -121,9 +122,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     if (summary.hasActualRecordedStatement) {
       return [
         { label: 'Kredi, KK & KMH', value: summary.actualMonthLoanAndCC, color: '#F59E0B' },
-        { label: 'Transfer / EFT', value: summary.actualMonthTransfers, color: '#A855F7' },
-        { label: 'Harcama & POS', value: summary.actualMonthOther, color: '#10B981' },
-        { label: 'Faturalar & Bağış', value: summary.actualMonthBillsAndSubs, color: '#38BDF8' },
+        { label: 'Yatırım / Birikim', value: summary.actualMonthInvestment, color: '#14B8A6' },
+        { label: 'Transfer & ATM', value: summary.actualMonthTransfers, color: '#A855F7' },
+        { label: 'Tüketim & POS', value: summary.actualMonthOther, color: '#10B981' },
+        { label: 'Fatura & Abonelik', value: summary.actualMonthBillsAndSubs, color: '#38BDF8' },
       ].filter((s) => s.value > 0);
     }
     return [
@@ -176,6 +178,26 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       )
       .sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount);
   }, [state, selectedMonthKey]);
+
+  // Optional monthly category budgets progress for selected month
+  const budgetStatuses = useMemo(() => {
+    const budgets = state.settings.categoryBudgets;
+    if (!budgets) return [];
+    const entries = Object.entries(budgets).filter(([, limit]) => limit > 0);
+    if (entries.length === 0) return [];
+    const spentMap = new Map<string, number>();
+    for (const tx of monthTransactions) {
+      if (tx.type !== 'expense') continue;
+      spentMap.set(tx.category, (spentMap.get(tx.category) ?? 0) + tx.amount);
+    }
+    return entries
+      .map(([category, limit]) => {
+        const spent = spentMap.get(category) ?? 0;
+        const pct = Math.round((spent / limit) * 100);
+        return { category, limit, spent, pct };
+      })
+      .sort((a, b) => b.pct - a.pct);
+  }, [state.settings.categoryBudgets, monthTransactions]);
 
   const calendarItemCount = forecastForMonth
     ? forecastForMonth.items.length
@@ -382,10 +404,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <p className="text-base font-bold tabular-nums text-white">
                 {formatCurrency(viewIncome)}
               </p>
-              {viewSalaryIncome > 0 && viewOtherIncome > 0 && (
+              {(viewSalaryIncome > 0 || viewBorrowingIncome > 0) && (
                 <div className="mt-0.5 space-y-0.5 text-[10px] text-emerald-200/85 tabular-nums leading-tight">
-                  <p>Maaş: {formatCurrency(viewSalaryIncome)}</p>
-                  <p>Diğer: {formatCurrency(viewOtherIncome)}</p>
+                  {viewSalaryIncome > 0 && <p>Maaş: {formatCurrency(viewSalaryIncome)}</p>}
+                  {viewBorrowingIncome > 0 && (
+                    <p className="text-amber-200/90">
+                      Kredi/Avans: {formatCurrency(viewBorrowingIncome)}
+                    </p>
+                  )}
+                  {viewOtherIncome > 0 && <p>Diğer: {formatCurrency(viewOtherIncome)}</p>}
                 </div>
               )}
               {isPlanned && viewIncome === 0 && (
@@ -409,6 +436,107 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
         </div>
       </section>
+
+      {/* CPA 3-Bucket Quality Bar (Actual recorded months): Tüketim vs Borç vs Yatırım/Transfer */}
+      {!isPlanned && summary.hasActualRecordedStatement && (
+        <div className="grid grid-cols-3 gap-2">
+          <div className="glass-card rounded-2xl px-3 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              🛍️ Gerçek Tüketim
+            </p>
+            <p className="mt-0.5 text-sm sm:text-base font-extrabold tabular-nums text-slate-900 dark:text-white">
+              {formatCurrency(summary.actualMonthConsumption)}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+              Market, yemek, sağlık, fatura
+            </p>
+          </div>
+          <div className="glass-card rounded-2xl px-3 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              🏦 Borç & Kredi
+            </p>
+            <p className="mt-0.5 text-sm sm:text-base font-extrabold tabular-nums text-slate-900 dark:text-white">
+              {formatCurrency(summary.actualMonthLoanAndCC)}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+              Kredi, KK, KMH & masraf
+            </p>
+          </div>
+          <div className="glass-card rounded-2xl px-3 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400">
+              📈 Yatırım & Transfer
+            </p>
+            <p className="mt-0.5 text-sm sm:text-base font-extrabold tabular-nums text-slate-900 dark:text-white">
+              {formatCurrency(summary.actualMonthInvestment + summary.actualMonthTransfers)}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+              {summary.actualMonthInvestment > 0
+                ? `Yatırım ${formatCurrency(summary.actualMonthInvestment)}`
+                : 'Havale, EFT & ATM'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Optional Monthly Category Budget Progress Card */}
+      {budgetStatuses.length > 0 && !isPlanned && (
+        <section className="glass-card rounded-3xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+              🎯 {monthLabelFull} Kategori Bütçe Limitleri
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('transactions')}
+              className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
+            >
+              Limitleri Düzenle
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {budgetStatuses.slice(0, 6).map((b) => {
+              const barColor =
+                b.pct >= 100
+                  ? 'bg-rose-500'
+                  : b.pct >= 80
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-500';
+              return (
+                <div
+                  key={b.category}
+                  className="rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] px-3 py-2 space-y-1"
+                >
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                      {getCategoryEmoji(b.category, state.settings.customCategories)} {b.category}
+                    </span>
+                    <span className="tabular-nums text-[11px] font-bold shrink-0">
+                      <span
+                        className={
+                          b.pct >= 100
+                            ? 'text-rose-500'
+                            : b.pct >= 80
+                              ? 'text-amber-500'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                        }
+                      >
+                        {formatCurrency(b.spent)}
+                      </span>{' '}
+                      <span className="text-slate-400">/ {formatCurrency(b.limit)}</span>
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${barColor}`}
+                      style={{ width: `${Math.min(100, b.pct)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* 3 Strictly Monthly Action Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

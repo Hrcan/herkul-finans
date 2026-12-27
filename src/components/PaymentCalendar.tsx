@@ -109,10 +109,11 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({
           tx.category === 'Kredi / Banka' || tx.category === 'Kredi Kartı / Yapılandırma';
         const isBill = tx.category === 'Faturalar' || tx.category === 'Bağış / Yardım';
         const isSubLike =
-          tx.category === 'Eğlence / Hobi' &&
-          /(netflix|claude|google one|instagram|canva|youtube|microsoft|amazon prime|spotify)/i.test(
-            tx.title
-          );
+          tx.category === 'Dijital Abonelik & Yazılım' ||
+          (tx.category === 'Eğlence / Hobi' &&
+            /(netflix|claude|google one|instagram|canva|youtube|microsoft|amazon prime|spotify|openai)/i.test(
+              tx.title
+            ));
         if (!isLoanOrCC && !isBill && !isSubLike) continue;
         const day = parseInt(tx.date.slice(8, 10), 10) || 1;
         pushItem(day, {

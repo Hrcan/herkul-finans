@@ -238,10 +238,31 @@ export function getExcludedGroupIds(state: FinanceState): Set<string> {
   return set;
 }
 
+export type ExpenseBucket = 'consumption' | 'debt' | 'investment_transfer';
+
+export function classifyExpenseBucket(category: string): ExpenseBucket {
+  if (
+    category === 'Kredi / Banka' ||
+    category === 'Kredi Kartı / Yapılandırma' ||
+    category === 'Banka Masraf & Komisyon'
+  ) {
+    return 'debt';
+  }
+  if (
+    category === 'Yatırım / Birikim' ||
+    category === 'Havale / EFT / Transfer' ||
+    category === 'Nakit Çekim (ATM)'
+  ) {
+    return 'investment_transfer';
+  }
+  return 'consumption';
+}
+
 export function getMonthlySummary(state: FinanceState, monthKey: string) {
   let recurringIncome = 0;
   let oneTimeIncome = 0;
   let salaryIncome = 0;
+  let borrowingIncome = 0;
   let otherIncome = 0;
   let recurringExpenses = 0;
   let oneTimeExpenses = 0;
@@ -249,7 +270,9 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
   let actualMonthLoanAndCC = 0;
   let actualMonthBillsAndSubs = 0;
   let actualMonthTransfers = 0;
+  let actualMonthInvestment = 0;
   let actualMonthOther = 0;
+  let actualMonthConsumption = 0;
   let hasActualRecordedStatement = false;
 
   const excludedGroupIds = getExcludedGroupIds(state);
@@ -264,20 +287,38 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
         oneTimeIncome += t.amount;
         if (t.category === 'Maaş' || t.category === 'Prim / İkramiye') {
           salaryIncome += t.amount;
+        } else if (t.category === 'Kredi / Nakit Avans') {
+          borrowingIncome += t.amount;
         } else {
           otherIncome += t.amount;
         }
       } else {
         oneTimeExpenses += t.amount;
+        const bucket = classifyExpenseBucket(t.category);
+        if (bucket === 'consumption') {
+          actualMonthConsumption += t.amount;
+        }
         if (
           t.category === 'Kredi / Banka' ||
-          t.category === 'Kredi Kartı / Yapılandırma'
+          t.category === 'Kredi Kartı / Yapılandırma' ||
+          t.category === 'Banka Masraf & Komisyon'
         ) {
           actualMonthLoanAndCC += t.amount;
-          hasActualRecordedStatement = true;
-        } else if (t.category === 'Faturalar' || t.category === 'Bağış / Yardım') {
+          if (t.category !== 'Banka Masraf & Komisyon') {
+            hasActualRecordedStatement = true;
+          }
+        } else if (t.category === 'Yatırım / Birikim') {
+          actualMonthInvestment += t.amount;
+        } else if (
+          t.category === 'Faturalar' ||
+          t.category === 'Bağış / Yardım' ||
+          t.category === 'Dijital Abonelik & Yazılım'
+        ) {
           actualMonthBillsAndSubs += t.amount;
-        } else if (t.category === 'Havale / EFT / Transfer') {
+        } else if (
+          t.category === 'Havale / EFT / Transfer' ||
+          t.category === 'Nakit Çekim (ATM)'
+        ) {
           actualMonthTransfers += t.amount;
         } else {
           actualMonthOther += t.amount;
@@ -289,6 +330,7 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
       if (t.type === 'income') {
         recurringIncome += monthlyEq;
         if (t.category === 'Maaş' || t.category === 'Prim / İkramiye') salaryIncome += monthlyEq;
+        else if (t.category === 'Kredi / Nakit Avans') borrowingIncome += monthlyEq;
         else otherIncome += monthlyEq;
       } else {
         recurringExpenses += monthlyEq;
@@ -328,6 +370,7 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
     recurringIncome,
     oneTimeIncome,
     salaryIncome,
+    borrowingIncome,
     otherIncome,
     directExpenses,
     recurringExpenses,
@@ -345,7 +388,9 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
     actualMonthLoanAndCC,
     actualMonthBillsAndSubs,
     actualMonthTransfers,
+    actualMonthInvestment,
     actualMonthOther,
+    actualMonthConsumption,
   };
 }
 
@@ -401,25 +446,45 @@ export function daysUntilBillingDay(billingDay: number): number {
 
 export function guessExpenseCategory(title: string): string | null {
   const t = title.toLowerCase();
-  if (/(eczane|ilaç|ilac)/.test(t)) return 'İlaç / Eczane';
-  if (/(hastane|doktor|sağlık|saglik|medical|diyet)/.test(t)) return 'Sağlık';
-  if (/(yemek|kahve|restoran|kafe|cafe|pizza|döner|doner|kebap|dondurma|yemeksepeti)/.test(t))
-    return 'Yemek / Restoran';
-  if (/(trendyol|amazon|lcw|waikiki|ikea|gratis|boyner|koton|defacto|koçtaş|vatan|teknosa|alışveriş)/.test(t))
-    return 'Alışveriş';
+  if (/(eczane|ilaç|ilac|ecz\.)/.test(t)) return 'İlaç / Eczane';
+  if (/(hastane|doktor|sağlık|saglik|medical|diyet|klinik|muayene|tahlil|optik|diş)/.test(t))
+    return 'Sağlık';
+  if (/(yatırım|yatirim|hisse|borsa|lot talep|kuyumcu|altın|altin|gümüş|gumus|platin|paladyum|fon al|bes )/.test(t))
+    return 'Yatırım / Birikim';
+  if (/(benzin|mazot|akaryakıt|akaryakit|lpg|petrol|opet|shell|poas|po |bp |total-|aytemiz|mehmetcik vakfi)/.test(t))
+    return 'Akaryakıt';
+  if (/(otopark|otopar|parking|hgs|ogs|istanbulkart|kentkart|otobüs|metro|marmaray|feribot|eskihisar|havaliman|sabiha|taksi|uber)/.test(t))
+    return 'Ulaşım & Otopark';
+  if (/(otomotiv|oto servis|oto yıkama|youwash|lastik|mtv|sigorta|kasko|poliçe|police|bakım|muayene|tuvturk)/.test(t))
+    return 'Araç Bakım & Sigorta';
+  if (/(otel|hotel|hilton|marina|oversea|konaklama|tatil|airbnb|turizm|spa )/.test(t))
+    return 'Tatil & Konaklama';
+  if (/(belediye|vergi|gib|gİb|harç|harc|ceza|noter|tapu|nüfus)/.test(t))
+    return 'Vergi & Resmi Ödeme';
+  if (/(üniversite|universit|okul|kurs|eğitim|egitim|kitap)/.test(t)) return 'Eğitim';
+  if (/(kuaför|kuafor|berber|spor|gym|fitness|macfit|pilates|hamam)/.test(t))
+    return 'Kişisel Bakım & Spor';
+  if (/(livu|sailor online|tango live|voicemaker)/.test(t)) return 'Sosyal Platformlar';
+  if (/(openai|chatgpt|claude|netflix|youtube|amazon prime|google one|canva|freepik|instagram|spotify|icloud|microsoft 365)/.test(t))
+    return 'Dijital Abonelik & Yazılım';
+  if (/(steam|game pass|playstation|xbox|oyun|sinema|konser|google play)/.test(t))
+    return 'Oyun & Eğlence';
+  if (/(yemek|kahve|restoran|restaurant|kafe|cafe|pastane|pizza|döner|doner|kebap|ocakbaşı|ocakbasi|kanat|sushi|dondurma|starbucks|sbx|yemeksepeti|küçük ev|happymoons|konoha|hikari)/.test(t))
+    return 'Yemek & Kafe';
+  if (/(market|migros|mjet|bim|a101|şok|sok|mopaş|mopas|file |carrefour|manav|kasap|et urun|kuruyemis|gıda|gida)/.test(t))
+    return 'Market & Gıda';
+  if (/(trendyol|amazon|lcw|waikiki|ikea|gratis|boyner|koton|defacto|koçtaş|vatan|teknosa|madame moss|penti|kılıf|saat ve saat|alışveriş)/.test(t))
+    return 'Alışveriş / Giyim';
+  if (/(ücret h|kesinti|komisyon|kkb|masraf|bsmv)/.test(t)) return 'Banka Masraf & Komisyon';
   if (/(havale|eft|fast|transfer)/.test(t)) return 'Havale / EFT / Transfer';
-  if (/(kmh|kredi|faiz|banka|taksit)/.test(t)) return 'Kredi / Banka';
   if (/(kart|yapılandırma|yapilandirma)/.test(t)) return 'Kredi Kartı / Yapılandırma';
-  if (/(kira|aidat|ev)/.test(t)) return 'Kira / Konut';
-  if (/(elektrik|su|doğalgaz|dogalgaz|fatura|sepaş|palgaz|turkcell|internet|cep|gsm)/.test(t))
+  if (/(kmh|kredi|faiz|taksit)/.test(t)) return 'Kredi / Banka';
+  if (/(kira|aidat)/.test(t)) return 'Kira / Konut';
+  if (/(elektrik|su |doğalgaz|dogalgaz|fatura|sepaş|sepas|palgaz|turkcell|türk telekom|turktelekom|internet|cep|gsm)/.test(t))
     return 'Faturalar';
-  if (/(market|migros|bim|a101|şok|sok|mopaş|file|carrefour|manav|gıda|gida)/.test(t))
-    return 'Market / Gıda';
-  if (/(benzin|mazot|akaryakıt|lpg|petrol|otopark|otobüs|metro|istanbulkart|kentkart|ulaşım|mtv|sigorta|kasko|bakım)/.test(t))
-    return 'Ulaşım / Akaryakıt';
   if (/(herkül|herkul|kedi|mama|kum|petshop|vet)/.test(t)) return 'Evcil Hayvan';
-  if (/(unicef|vakıf|vakif|bağış|bagis)/.test(t)) return 'Bağış / Yardım';
-  if (/(atm|karekod|nakit)/.test(t)) return 'Nakit Çekim (ATM)';
+  if (/(unicef|bağış|bagis|kızılay|tema )/.test(t)) return 'Bağış / Yardım';
+  if (/(atm|karekod|nakit çekim|nakit cekim)/.test(t)) return 'Nakit Çekim (ATM)';
   return null;
 }
 

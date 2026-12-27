@@ -82,3 +82,38 @@ html.dark .glass-card {
   background: rgba(148, 163, 184, 0.3);
   border-radius: 9999px;
 }
+
+/* Phone Landscape Optimization (wide but short viewport, e.g. 844x390 / 915x412) */
+@media (max-height: 540px) and (min-width: 640px) {
+  .herkul-sidebar {
+    width: 11.25rem !important; /* 180px compact rail instead of 256px */
+  }
+  .herkul-main-col {
+    padding-left: 11.25rem !important;
+  }
+  .herkul-sidebar-header {
+    padding: 0.65rem 0.75rem !important;
+  }
+  .herkul-sidebar-nav {
+    padding: 0.35rem 0.5rem !important;
+    gap: 0.15rem !important;
+  }
+  .herkul-sidebar-nav button {
+    padding: 0.42rem 0.65rem !important;
+    font-size: 0.78rem !important;
+  }
+  .herkul-sidebar-footer {
+    padding: 0.5rem !important;
+  }
+  .herkul-sheet-card {
+    max-height: 94dvh !important;
+    max-width: 40rem !important;
+  }
+  .herkul-sheet-header {
+    padding: 0.6rem 1rem !important;
+  }
+  .herkul-sheet-body {
+    padding: 0.75rem 1rem !important;
+  }
+}
+

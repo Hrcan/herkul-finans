@@ -92,6 +92,7 @@ export default function App() {
     if (next === activeTab) return;
     setTabHistory((prev) => [...prev.slice(-15), activeTab]);
     setActiveTabState(next);
+    window.scrollTo({ top: 0 });
   };
 
   useEffect(() => {
@@ -237,6 +238,47 @@ export default function App() {
       ...prev,
       transactions: prev.transactions.filter((t) => t.id !== id),
     }));
+  };
+
+  const bulkUpdateCategoryByTitle = (
+    matchTitle: string,
+    nextCategory: string,
+    txType: Transaction['type']
+  ) => {
+    const needle = matchTitle.trim().toLocaleLowerCase('tr-TR');
+    if (!needle) return;
+    const count = state.transactions.filter(
+      (t) => t.type === txType && t.title.trim().toLocaleLowerCase('tr-TR') === needle
+    ).length;
+    if (count > 1) {
+      triggerUndoToast(`${count} benzer kayıt "${nextCategory}" yapıldı`, state);
+    }
+    setState((prev) => ({
+      ...prev,
+      transactions: prev.transactions.map((t) =>
+        t.type === txType && t.title.trim().toLocaleLowerCase('tr-TR') === needle
+          ? { ...t, category: nextCategory }
+          : t
+      ),
+    }));
+  };
+
+  const updateCategoryBudget = (category: string, limit: number) => {
+    setState((prev) => {
+      const next = { ...(prev.settings.categoryBudgets ?? {}) };
+      if (limit > 0) {
+        next[category] = Math.round(limit);
+      } else {
+        delete next[category];
+      }
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          categoryBudgets: next,
+        },
+      };
+    });
   };
 
   const addSubscription = (sub: Omit<Subscription, 'id'>) => {
@@ -397,21 +439,21 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-[#F4F6FA] dark:bg-[#070B14] text-slate-900 dark:text-slate-100 flex">
-      {/* Tablet / Desktop Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200/80 dark:border-white/[0.06] bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-xl z-30">
-        <div className="p-5 flex items-center gap-3 border-b border-slate-200/70 dark:border-white/[0.06]">
-          <HerkulLogo className="h-10 w-10 shrink-0 rounded-2xl shadow-md" />
+      {/* Tablet / Desktop / Landscape Sidebar */}
+      <aside className="herkul-sidebar hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200/80 dark:border-white/[0.06] bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-xl z-30">
+        <div className="herkul-sidebar-header p-5 flex items-center gap-2.5 border-b border-slate-200/70 dark:border-white/[0.06] shrink-0">
+          <HerkulLogo className="h-9 w-9 shrink-0 rounded-2xl shadow-md" />
           <div className="min-w-0">
-            <p className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
+            <p className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
               Herkül Finans
             </p>
-            <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              v2.8.1 • {state.settings.deviceName}
+            <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+              v2.9.0 • {state.settings.deviceName}
             </p>
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="herkul-sidebar-nav flex-1 overflow-y-auto p-3 flex flex-col gap-1 min-h-0">
           {navItems.map((item) => {
             const active = activeTab === item.key;
             return (
@@ -419,50 +461,52 @@ export default function App() {
                 key={item.key}
                 type="button"
                 onClick={() => setActiveTab(item.key)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-bold transition-all ${
+                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-bold transition-all shrink-0 ${
                   active
                     ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.04]'
                 }`}
               >
                 {item.icon}
-                <span>{item.label}</span>
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200/70 dark:border-white/[0.06] space-y-2">
+        <div className="herkul-sidebar-footer p-3 border-t border-slate-200/70 dark:border-white/[0.06] grid grid-cols-2 gap-1.5 shrink-0">
           <button
             type="button"
             onClick={togglePrivacyMode}
-            className={`w-full flex items-center justify-center gap-2 rounded-2xl px-3.5 py-2.5 text-xs font-bold transition-colors ${
+            title={privacyMode ? 'Tutarları Göster' : 'Gizlilik Modu'}
+            className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-bold transition-colors ${
               privacyMode
                 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                 : 'bg-slate-100 dark:bg-white/[0.05] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.09]'
             }`}
           >
-            {privacyMode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            {privacyMode ? 'Tutarları Göster' : 'Gizlilik Modu'}
+            {privacyMode ? <EyeOff className="h-3.5 w-3.5 shrink-0" /> : <Eye className="h-3.5 w-3.5 shrink-0" />}
+            <span className="truncate">{privacyMode ? 'Göster' : 'Gizle'}</span>
           </button>
 
           <button
             type="button"
             onClick={toggleQuickTheme}
-            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-slate-100 dark:bg-white/[0.05] px-3.5 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.09] transition-colors"
+            title={isDarkActive ? 'Açık Temaya Geç' : 'Koyu Temaya Geç'}
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-white/[0.05] px-2 py-2 text-[11px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.09] transition-colors"
           >
             {isDarkActive ? (
-              <Sun className="h-4 w-4 text-amber-400" />
+              <Sun className="h-3.5 w-3.5 shrink-0 text-amber-400" />
             ) : (
-              <Moon className="h-4 w-4 text-indigo-500" />
+              <Moon className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
             )}
-            {isDarkActive ? 'Açık Temaya Geç' : 'Koyu Temaya Geç'}
+            <span className="truncate">{isDarkActive ? 'Açık' : 'Koyu'}</span>
           </button>
         </div>
       </aside>
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col md:pl-64 min-w-0">
+      <div className="herkul-main-col flex-1 flex flex-col md:pl-64 min-w-0">
         {/* Mobile Header */}
         <header className="md:hidden sticky top-0 z-30 border-b border-slate-200/70 dark:border-white/[0.06] bg-[#F4F6FA]/85 dark:bg-[#070B14]/85 backdrop-blur-xl safe-top">
           <div className="px-4 py-3 flex items-center justify-between">
@@ -474,7 +518,7 @@ export default function App() {
                     Herkül Finans
                   </span>
                   <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v2.8.1
+                    v2.9.0
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -526,7 +570,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 py-5 pb-28 md:pb-10">
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 py-4 sm:py-5 pb-32 md:pb-10">
           {activeTab === 'dashboard' && (
             <DashboardTab
               state={state}
@@ -551,11 +595,14 @@ export default function App() {
               creditCardExpenses={state.creditCardExpenses}
               paymentGroups={state.paymentGroups}
               customCategories={state.settings.customCategories}
+              categoryBudgets={state.settings.categoryBudgets}
               subTab={txSubTab}
               onSubTabChange={setTxSubTab}
               onAdd={addTransaction}
               onUpdate={updateTransaction}
               onDelete={deleteTransaction}
+              onBulkUpdateCategory={bulkUpdateCategoryByTitle}
+              onUpdateCategoryBudget={updateCategoryBudget}
               onAddGroup={addPaymentGroup}
               onUpdateGroup={updatePaymentGroup}
               onDeleteGroup={deletePaymentGroup}
