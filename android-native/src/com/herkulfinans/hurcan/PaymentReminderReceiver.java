@@ -1,4 +1,4 @@
-package com.herkulfinans.app;
+package com.herkulfinans.hurcan;
 
 import android.app.Notification;
 import android.app.NotificationChannel;

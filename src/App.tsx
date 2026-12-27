@@ -24,6 +24,7 @@ import { SubscriptionsTab } from './components/SubscriptionsTab';
 import { InstallmentsTab } from './components/InstallmentsTab';
 import { ForecastTab } from './components/ForecastTab';
 import { SettingsTab } from './components/SettingsTab';
+import { OrhunSplash } from './components/OrhunSplash';
 
 type TabKey =
   | 'dashboard'
@@ -48,6 +49,7 @@ interface AndroidThemeWindow extends Window {
 
 export default function App() {
   const [state, setState] = useState<FinanceState>(() => loadState());
+  const [showIntro, setShowIntro] = useState(true);
   const [activeTab, setActiveTabState] = useState<TabKey>('dashboard');
   const [tabHistory, setTabHistory] = useState<TabKey[]>([]);
   const [txSubTab, setTxSubTab] = useState<TxSubTab>('main');
@@ -439,19 +441,26 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-[#F4F6FA] dark:bg-[#070B14] text-slate-900 dark:text-slate-100 flex">
+      {showIntro && <OrhunSplash onEnter={() => setShowIntro(false)} />}
+
       {/* Tablet / Desktop / Landscape Sidebar */}
       <aside className="herkul-sidebar hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200/80 dark:border-white/[0.06] bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-xl z-30">
-        <div className="herkul-sidebar-header p-5 flex items-center gap-2.5 border-b border-slate-200/70 dark:border-white/[0.06] shrink-0">
+        <button
+          type="button"
+          onClick={() => setShowIntro(true)}
+          title="Orhun Giriş Ekranını Göster"
+          className="herkul-sidebar-header p-5 flex items-center gap-2.5 border-b border-slate-200/70 dark:border-white/[0.06] shrink-0 text-left hover:bg-slate-100/60 dark:hover:bg-white/[0.03] transition-colors"
+        >
           <HerkulLogo className="h-9 w-9 shrink-0 rounded-2xl shadow-md" />
           <div className="min-w-0">
             <p className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
               Herkül Finans
             </p>
-            <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 truncate">
-              v2.9.0 • {state.settings.deviceName}
+            <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 truncate">
+              Hürcan Özel • {state.settings.deviceName}
             </p>
           </div>
-        </div>
+        </button>
 
         <nav className="herkul-sidebar-nav flex-1 overflow-y-auto p-3 flex flex-col gap-1 min-h-0">
           {navItems.map((item) => {
@@ -510,22 +519,27 @@ export default function App() {
         {/* Mobile Header */}
         <header className="md:hidden sticky top-0 z-30 border-b border-slate-200/70 dark:border-white/[0.06] bg-[#F4F6FA]/85 dark:bg-[#070B14]/85 backdrop-blur-xl safe-top">
           <div className="px-4 py-3 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowIntro(true)}
+              className="flex items-center gap-2.5 text-left"
+              title="Orhun Giriş Ekranını Göster"
+            >
               <HerkulLogo className="h-9 w-9 shrink-0 rounded-xl shadow-md" />
               <div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
                     Herkül Finans
                   </span>
-                  <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v2.9.0
+                  <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                    Hürcan
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Yerel • {state.settings.deviceName}
                 </p>
               </div>
-            </div>
+            </button>
 
             <div className="flex items-center gap-2">
               <button

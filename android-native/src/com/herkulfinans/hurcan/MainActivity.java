@@ -1,4 +1,4 @@
-package com.herkulfinans.app;
+package com.herkulfinans.hurcan;
 
 import android.Manifest;
 import android.app.Activity;
