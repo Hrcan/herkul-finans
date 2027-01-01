@@ -258,6 +258,34 @@ export function classifyExpenseBucket(category: string): ExpenseBucket {
   return 'consumption';
 }
 
+/**
+ * Returns true only when `monthKey` (past or current) actually has a recorded bank statement
+ * with >= 3 past-dated one-time loan/CC payment rows (preventing a single scheduled future CC
+ * item from falsely marking an active month like Jan 2027 as a completed statement month).
+ */
+export function hasRecordedBankStatement(state: FinanceState, monthKey: string): boolean {
+  const currentMonthKey = getCurrentMonthKey();
+  if (monthKey > currentMonthKey) return false;
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+  const excludedGroupIds = getExcludedGroupIds(state);
+  let loanOrCcCount = 0;
+  for (const t of state.transactions) {
+    if (t.type !== 'expense') continue;
+    if (t.groupId && excludedGroupIds.has(t.groupId)) continue;
+    if (getTransactionFrequency(t) !== 'once') continue;
+    if (getMonthKey(t.date) !== monthKey) continue;
+    if (t.date > todayStr) continue;
+    if (t.category === 'Kredi / Banka' || t.category === 'Kredi Kartı / Yapılandırma') {
+      loanOrCcCount += 1;
+      if (loanOrCcCount >= 3) return true;
+    }
+  }
+  return false;
+}
+
 export function getMonthlySummary(state: FinanceState, monthKey: string) {
   let recurringIncome = 0;
   let oneTimeIncome = 0;
@@ -273,7 +301,7 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
   let actualMonthInvestment = 0;
   let actualMonthOther = 0;
   let actualMonthConsumption = 0;
-  let hasActualRecordedStatement = false;
+  const hasActualRecordedStatement = hasRecordedBankStatement(state, monthKey);
 
   const excludedGroupIds = getExcludedGroupIds(state);
 
@@ -304,9 +332,6 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
           t.category === 'Banka Masraf & Komisyon'
         ) {
           actualMonthLoanAndCC += t.amount;
-          if (t.category !== 'Banka Masraf & Komisyon') {
-            hasActualRecordedStatement = true;
-          }
         } else if (t.category === 'Yatırım / Birikim') {
           actualMonthInvestment += t.amount;
         } else if (

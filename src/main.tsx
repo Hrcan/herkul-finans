@@ -5,7 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { initGlobalErrorLogging } from './utils/logger';
 import './index.css';
 
-initGlobalErrorLogging('2.9.2-hurcan');
+initGlobalErrorLogging('2.9.3-hurcan');
 
 if (
   'serviceWorker' in navigator &&
