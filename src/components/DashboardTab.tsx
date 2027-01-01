@@ -25,6 +25,7 @@ import {
   getExcludedGroupIds,
   getMonthlySummary,
   getTransactionFrequency,
+  hasRecordedBankStatement,
   subscriptionMonthlyTRY,
 } from '../utils/finance';
 import { hasSampleRecords } from '../utils/storage';
@@ -71,25 +72,31 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const viewMonth = viewDate.getMonth();
   const selectedMonthKey = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
   const monthLabelFull = `${MONTH_FULL_TR[viewMonth]} ${viewYear}`;
-  const isFutureMonth = monthOffset > 0;
 
   const summary = useMemo(
     () => getMonthlySummary(state, selectedMonthKey),
     [state, selectedMonthKey]
   );
+  const hasActualStatement = useMemo(
+    () => hasRecordedBankStatement(state, selectedMonthKey),
+    [state, selectedMonthKey]
+  );
   const forecast13 = useMemo(() => generateForecast(state, 13), [state]);
   const forecastForMonth = useMemo(
-    () => (isFutureMonth ? forecast13.months.find((m) => m.monthKey === selectedMonthKey) : undefined),
-    [forecast13.months, isFutureMonth, selectedMonthKey]
+    () =>
+      !hasActualStatement && monthOffset >= 0
+        ? forecast13.months.find((m) => m.monthKey === selectedMonthKey)
+        : undefined,
+    [forecast13.months, hasActualStatement, monthOffset, selectedMonthKey]
   );
 
   const hasSampleData = hasSampleRecords(state);
 
   const isPlanned = Boolean(forecastForMonth);
   const viewIncome = forecastForMonth ? forecastForMonth.income : summary.income;
-  const viewSalaryIncome = forecastForMonth ? 0 : summary.salaryIncome;
-  const viewBorrowingIncome = forecastForMonth ? 0 : summary.borrowingIncome;
-  const viewOtherIncome = forecastForMonth ? 0 : summary.otherIncome;
+  const viewSalaryIncome = summary.salaryIncome;
+  const viewBorrowingIncome = summary.borrowingIncome;
+  const viewOtherIncome = summary.otherIncome;
   const viewOutflow = forecastForMonth ? forecastForMonth.totalOutflow : summary.totalOutflow;
   const viewNet = forecastForMonth ? forecastForMonth.net : summary.netBalance;
   const isPositive = viewNet >= 0;

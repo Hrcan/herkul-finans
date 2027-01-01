@@ -4,6 +4,7 @@ import { FinanceState } from '../types/finance';
 import {
   formatCurrency,
   getTransactionFrequency,
+  hasRecordedBankStatement,
   installmentMonthlyPayment,
   installmentPaymentForStep,
   installmentRemainingMonths,
@@ -88,16 +89,8 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({
     const viewMonthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
     const startOffset = today >= 20 ? 1 : 0;
 
-    // Check if this past/current month already has actual recorded bank loan/CC/bill rows
-    const hasActualHistory =
-      monthOffset <= 0 &&
-      state.transactions.some(
-        (t) =>
-          t.type === 'expense' &&
-          getTransactionFrequency(t) === 'once' &&
-          t.date.slice(0, 7) === viewMonthKey &&
-          (t.category === 'Kredi / Banka' || t.category === 'Kredi Kartı / Yapılandırma')
-      );
+    // Only treat past/current month as an actual recorded statement when >=3 past-dated loan/CC rows exist
+    const hasActualHistory = monthOffset <= 0 && hasRecordedBankStatement(state, viewMonthKey);
 
     if (hasActualHistory) {
       // Past or already-recorded current month: show actual paid loans, CC, bills, and subscriptions from bank records
@@ -208,7 +201,7 @@ export const PaymentCalendar: React.FC<PaymentCalendarProps> = ({
       if (freq === 'once') {
         if (
           tx.category !== 'Faturalar' &&
-          !(monthOffset > 0 && tx.category === 'Kredi Kartı / Yapılandırma')
+          !(monthOffset >= 0 && tx.category === 'Kredi Kartı / Yapılandırma')
         ) {
           continue;
         }
