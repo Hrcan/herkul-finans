@@ -33,7 +33,13 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
     private static final String VIRTUAL_HOST = "app.herkulfinans.local";
@@ -42,9 +48,22 @@ public class MainActivity extends Activity {
     private static final int NOTIF_PERM_REQ = 1002;
     private static final int REMINDER_ALARM_REQ = 2001;
 
+    private static final int MAX_BACKUP_BYTES = 10 * 1024 * 1024;
+    private static final int MAX_SHARE_CHARS = 400_000;
+    private static final int MAX_NOTIF_TITLE_CHARS = 120;
+    private static final int MAX_NOTIF_BODY_CHARS = 500;
+    private static final Pattern SAFE_FILENAME_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,120}$");
+    private static final Set<String> ALLOWED_MIME_TYPES = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList("application/json", "text/csv", "text/plain"))
+    );
+    private static final Set<String> ALLOWED_EXTERNAL_SCHEMES = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList("https", "http", "mailto"))
+    );
+
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
 
+    @SuppressWarnings("deprecation")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -65,7 +84,12 @@ public class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
-        settings.setAllowFileAccess(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setGeolocationEnabled(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
@@ -77,12 +101,20 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (uri != null && VIRTUAL_HOST.equals(uri.getHost())) {
-                    String path = uri.getPath();
-                    if (path == null || path.equals("/") || path.isEmpty()) {
-                        path = "/index.html";
+                if (uri != null
+                        && "https".equalsIgnoreCase(uri.getScheme())
+                        && VIRTUAL_HOST.equalsIgnoreCase(uri.getHost())) {
+                    String assetPath = resolveSafeAssetPath(uri.getPath());
+                    if (assetPath == null || !assetPath.startsWith("www/")) {
+                        return new WebResourceResponse(
+                                "text/plain",
+                                "UTF-8",
+                                403,
+                                "Forbidden",
+                                Collections.emptyMap(),
+                                null
+                        );
                     }
-                    String assetPath = "www" + path;
                     try {
                         InputStream is = getAssets().open(assetPath);
                         return new WebResourceResponse(guessMimeType(assetPath), "UTF-8", is);
@@ -102,14 +134,21 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (uri != null && !VIRTUAL_HOST.equals(uri.getHost())) {
+                if (uri == null) {
+                    return true;
+                }
+                String scheme = uri.getScheme();
+                if ("https".equalsIgnoreCase(scheme)
+                        && VIRTUAL_HOST.equalsIgnoreCase(uri.getHost())) {
+                    return false;
+                }
+                if (scheme != null && ALLOWED_EXTERNAL_SCHEMES.contains(scheme.toLowerCase(Locale.ROOT))) {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                        return true;
                     } catch (Exception ignored) {
                     }
                 }
-                return false;
+                return true;
             }
         });
 
@@ -184,8 +223,42 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String resolveSafeAssetPath(String rawPath) {
+        if (rawPath == null || rawPath.isEmpty() || "/".equals(rawPath)) {
+            return "www/index.html";
+        }
+        if (rawPath.indexOf('\\') >= 0 || rawPath.indexOf('\0') >= 0) {
+            return null;
+        }
+        String[] segments = rawPath.split("/");
+        StringBuilder sb = new StringBuilder("www");
+        boolean hasSegment = false;
+        for (String seg : segments) {
+            if (seg.isEmpty() || ".".equals(seg)) {
+                continue;
+            }
+            if ("..".equals(seg) || seg.contains("..")) {
+                return null;
+            }
+            sb.append('/').append(seg);
+            hasSegment = true;
+        }
+        return hasSegment ? sb.toString() : "www/index.html";
+    }
+
+    private static String clampText(String input, int maxChars, String fallback) {
+        if (input == null) {
+            return fallback;
+        }
+        String trimmed = input.trim();
+        if (trimmed.isEmpty()) {
+            return fallback;
+        }
+        return trimmed.length() > maxChars ? trimmed.substring(0, maxChars) : trimmed;
+    }
+
     private String guessMimeType(String path) {
-        String lower = path.toLowerCase();
+        String lower = path.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".html")) return "text/html";
         if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript";
         if (lower.endsWith(".css")) return "text/css";
@@ -201,12 +274,37 @@ public class MainActivity extends Activity {
     private class AndroidBridge {
         @JavascriptInterface
         public String saveBackupFile(String filename, String content, String mimeType) {
+            if (filename == null || content == null || mimeType == null) {
+                return "error:invalid_input";
+            }
+            String safeName = filename.trim();
+            if (safeName.isEmpty()
+                    || safeName.startsWith(".")
+                    || safeName.contains("/")
+                    || safeName.contains("\\")
+                    || safeName.contains("..")
+                    || safeName.indexOf('\0') >= 0
+                    || !SAFE_FILENAME_PATTERN.matcher(safeName).matches()) {
+                return "error:invalid_filename";
+            }
+            String normalizedMime = mimeType.split(";")[0].trim().toLowerCase(Locale.ROOT);
+            if (!ALLOWED_MIME_TYPES.contains(normalizedMime)) {
+                return "error:invalid_mime";
+            }
+            byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length > MAX_BACKUP_BYTES) {
+                runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        "Yedek dosyası çok büyük (en fazla 10 MB).",
+                        Toast.LENGTH_LONG
+                ).show());
+                return "error:content_too_large";
+            }
             try {
-                byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ContentValues values = new ContentValues();
-                    values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
-                    values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, normalizedMime);
                     values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/HerkulFinans");
                     ContentResolver resolver = getContentResolver();
                     Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
@@ -219,41 +317,71 @@ public class MainActivity extends Activity {
                         }
                         runOnUiThread(() -> Toast.makeText(
                                 MainActivity.this,
-                                "Yedek İndirilenler/HerkulFinans klasörüne kaydedildi: " + filename,
+                                "Yedek İndirilenler/HerkulFinans klasörüne kaydedildi: " + safeName,
                                 Toast.LENGTH_LONG
                         ).show());
                         return "ok";
                     }
                 }
                 File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-                if (dir != null && !dir.exists()) dir.mkdirs();
-                File outFile = new File(dir, filename);
+                if (dir == null) {
+                    return "error:storage_unavailable";
+                }
+                if (!dir.exists() && !dir.mkdirs()) {
+                    return "error:storage_unavailable";
+                }
+                File outFile = new File(dir, safeName);
+                String canonicalDir = dir.getCanonicalPath();
+                String canonicalOut = outFile.getCanonicalPath();
+                if (!canonicalOut.startsWith(canonicalDir + File.separator)) {
+                    return "error:invalid_path";
+                }
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
                     fos.write(bytes);
                 }
                 runOnUiThread(() -> Toast.makeText(
                         MainActivity.this,
-                        "Yedek kaydedildi: " + outFile.getAbsolutePath(),
+                        "Yedek kaydedildi: " + safeName,
                         Toast.LENGTH_LONG
                 ).show());
                 return "ok";
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(
                         MainActivity.this,
-                        "Yedekleme hatası: " + e.getMessage(),
+                        "Yedekleme sırasında bir hata oluştu.",
                         Toast.LENGTH_LONG
                 ).show());
-                return "error:" + e.getMessage();
+                return "error:io_failed";
             }
         }
 
         @JavascriptInterface
         public void shareText(String title, String content) {
-            Intent sendIntent = new Intent(Intent.ACTION_SEND);
-            sendIntent.setType("text/plain");
-            sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
-            sendIntent.putExtra(Intent.EXTRA_TEXT, content);
-            startActivity(Intent.createChooser(sendIntent, title));
+            if (content == null || content.isEmpty()) {
+                return;
+            }
+            if (content.length() > MAX_SHARE_CHARS) {
+                runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        "Paylaşım metni çok büyük. Lütfen JSON dosyası olarak dışa aktarın.",
+                        Toast.LENGTH_LONG
+                ).show());
+                return;
+            }
+            String safeTitle = clampText(title, MAX_NOTIF_TITLE_CHARS, "Herkül Finans");
+            try {
+                Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                sendIntent.setType("text/plain");
+                sendIntent.putExtra(Intent.EXTRA_SUBJECT, safeTitle);
+                sendIntent.putExtra(Intent.EXTRA_TEXT, content);
+                startActivity(Intent.createChooser(sendIntent, safeTitle));
+            } catch (RuntimeException e) {
+                runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        "Paylaşım başlatılamadı. Dosya olarak dışa aktarmayı deneyin.",
+                        Toast.LENGTH_LONG
+                ).show());
+            }
         }
 
         @JavascriptInterface
@@ -294,11 +422,13 @@ public class MainActivity extends Activity {
                         Context.MODE_PRIVATE
                 );
                 int safeHour = Math.max(0, Math.min(23, hour));
+                String safeTitle = clampText(title, MAX_NOTIF_TITLE_CHARS, "Herkül Finans — Ödeme Hatırlatıcısı");
+                String safeBody = clampText(body, MAX_NOTIF_BODY_CHARS, "Yaklaşan ödemelerinizi kontrol edin.");
                 prefs.edit()
                         .putBoolean(PaymentReminderReceiver.KEY_ENABLED, enabled)
                         .putInt(PaymentReminderReceiver.KEY_HOUR, safeHour)
-                        .putString(PaymentReminderReceiver.KEY_TITLE, title)
-                        .putString(PaymentReminderReceiver.KEY_BODY, body)
+                        .putString(PaymentReminderReceiver.KEY_TITLE, safeTitle)
+                        .putString(PaymentReminderReceiver.KEY_BODY, safeBody)
                         .apply();
 
                 AlarmManager alarmManager = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
@@ -340,6 +470,8 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void sendTestNotification(String title, String body) {
+            String safeTitle = clampText(title, MAX_NOTIF_TITLE_CHARS, "Herkül Finans — Ödeme Hatırlatıcısı");
+            String safeBody = clampText(body, MAX_NOTIF_BODY_CHARS, "Yaklaşan ödemelerinizi kontrol edin.");
             runOnUiThread(() -> {
                 if (Build.VERSION.SDK_INT >= 33
                         && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -352,7 +484,7 @@ public class MainActivity extends Activity {
                     ).show();
                     return;
                 }
-                PaymentReminderReceiver.showNotification(MainActivity.this, title, body, 2002);
+                PaymentReminderReceiver.showNotification(MainActivity.this, safeTitle, safeBody, 2002);
             });
         }
     }

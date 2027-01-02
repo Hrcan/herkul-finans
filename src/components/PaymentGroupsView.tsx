@@ -50,6 +50,7 @@ export const PaymentGroupsView: React.FC<PaymentGroupsViewProps> = ({
   const [pickerSearch, setPickerSearch] = useState('');
   const [pickerMonth, setPickerMonth] = useState<string>('ALL');
   const [pickerType, setPickerType] = useState<'all' | 'income' | 'expense'>('all');
+  const [pickerLimit, setPickerLimit] = useState(80);
 
   const openNewGroup = () => {
     setEditingGroup(null);
@@ -136,6 +137,7 @@ export const PaymentGroupsView: React.FC<PaymentGroupsViewProps> = ({
     setPickerSearch('');
     setPickerMonth(defaultMonth);
     setPickerType('all');
+    setPickerLimit(80);
   };
 
   const pickerGroupStat = useMemo(
@@ -163,8 +165,7 @@ export const PaymentGroupsView: React.FC<PaymentGroupsViewProps> = ({
         const bLinked = b.groupId === pickerGroupId ? 1 : 0;
         if (aLinked !== bLinked) return bLinked - aLinked;
         return b.date.localeCompare(a.date);
-      })
-      .slice(0, 80);
+      });
   }, [transactions, pickerGroupId, pickerSearch, pickerMonth, pickerType]);
 
   const groupNameMap = useMemo(() => {
@@ -541,14 +542,20 @@ export const PaymentGroupsView: React.FC<PaymentGroupsViewProps> = ({
                 <input
                   type="text"
                   value={pickerSearch}
-                  onChange={(e) => setPickerSearch(e.target.value)}
+                  onChange={(e) => {
+                    setPickerSearch(e.target.value);
+                    setPickerLimit(80);
+                  }}
                   placeholder="Kişi, açıklama veya tutar ara..."
                   className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800/80 pl-8 pr-8 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 {pickerSearch && (
                   <button
                     type="button"
-                    onClick={() => setPickerSearch('')}
+                    onClick={() => {
+                      setPickerSearch('');
+                      setPickerLimit(80);
+                    }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -558,7 +565,10 @@ export const PaymentGroupsView: React.FC<PaymentGroupsViewProps> = ({
               <div className="sm:col-span-5">
                 <select
                   value={pickerMonth}
-                  onChange={(e) => setPickerMonth(e.target.value)}
+                  onChange={(e) => {
+                    setPickerMonth(e.target.value);
+                    setPickerLimit(80);
+                  }}
                   className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white"
                 >
                   <option value="ALL">Tüm Aylar</option>
@@ -582,7 +592,10 @@ export const PaymentGroupsView: React.FC<PaymentGroupsViewProps> = ({
                 <button
                   key={k}
                   type="button"
-                  onClick={() => setPickerType(k)}
+                  onClick={() => {
+                    setPickerType(k);
+                    setPickerLimit(80);
+                  }}
                   className={`rounded-lg py-1.5 text-[11px] font-bold transition-colors ${
                     pickerType === k
                       ? 'bg-indigo-600 text-white'
@@ -601,58 +614,69 @@ export const PaymentGroupsView: React.FC<PaymentGroupsViewProps> = ({
                   Bu filtrede işlem bulunamadı.
                 </p>
               ) : (
-                pickerTransactions.map((tx) => {
-                  const isLinkedHere = tx.groupId === pickerGroupId;
-                  const otherGroup =
-                    tx.groupId && tx.groupId !== pickerGroupId
-                      ? groupNameMap.get(tx.groupId)
-                      : null;
-                  return (
-                    <button
-                      key={tx.id}
-                      type="button"
-                      onClick={() =>
-                        onToggleTxGroup(tx.id, isLinkedHere ? undefined : pickerGroupId!)
-                      }
-                      className={`w-full flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5 text-left border transition-all ${
-                        isLinkedHere
-                          ? 'bg-indigo-500/15 border-indigo-500/50'
-                          : 'bg-slate-50 dark:bg-white/[0.03] border-slate-200/70 dark:border-white/10 hover:border-indigo-500/30'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                            isLinkedHere
-                              ? 'bg-indigo-600 border-indigo-600 text-white'
-                              : 'border-slate-300 dark:border-slate-600'
-                          }`}
-                        >
-                          {isLinkedHere && <Check className="h-3.5 w-3.5" />}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                            {tx.title}
-                          </p>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                            {tx.date} • {tx.category}
-                            {otherGroup ? ` • 🔗 ${otherGroup}` : ''}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`text-xs font-extrabold tabular-nums shrink-0 ${
-                          tx.type === 'income'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-rose-600 dark:text-rose-400'
+                <>
+                  {pickerTransactions.slice(0, pickerLimit).map((tx) => {
+                    const isLinkedHere = tx.groupId === pickerGroupId;
+                    const otherGroup =
+                      tx.groupId && tx.groupId !== pickerGroupId
+                        ? groupNameMap.get(tx.groupId)
+                        : null;
+                    return (
+                      <button
+                        key={tx.id}
+                        type="button"
+                        onClick={() =>
+                          onToggleTxGroup(tx.id, isLinkedHere ? undefined : pickerGroupId!)
+                        }
+                        className={`w-full flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5 text-left border transition-all ${
+                          isLinkedHere
+                            ? 'bg-indigo-500/15 border-indigo-500/50'
+                            : 'bg-slate-50 dark:bg-white/[0.03] border-slate-200/70 dark:border-white/10 hover:border-indigo-500/30'
                         }`}
                       >
-                        {tx.type === 'income' ? '+' : '-'}
-                        {formatCurrency(tx.amount)}
-                      </span>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                              isLinkedHere
+                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                : 'border-slate-300 dark:border-slate-600'
+                            }`}
+                          >
+                            {isLinkedHere && <Check className="h-3.5 w-3.5" />}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {tx.title}
+                            </p>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                              {tx.date} • {tx.category}
+                              {otherGroup ? ` • 🔗 ${otherGroup}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`text-xs font-extrabold tabular-nums shrink-0 ${
+                            tx.type === 'income'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {tx.type === 'income' ? '+' : '-'}
+                          {formatCurrency(tx.amount)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {pickerTransactions.length > pickerLimit && (
+                    <button
+                      type="button"
+                      onClick={() => setPickerLimit((prev) => prev + 80)}
+                      className="w-full rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[0.04] py-2 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/10 transition-colors"
+                    >
+                      Daha fazla göster (+{pickerTransactions.length - pickerLimit})
                     </button>
-                  );
-                })
+                  )}
+                </>
               )}
             </div>
 

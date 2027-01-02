@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Building2,
   Calendar,
@@ -15,6 +15,9 @@ import { CATEGORY_EMOJI, Installment, LOAN_CATEGORIES, LoanType, Receivable } fr
 import {
   effectiveMonthlyRate,
   formatCurrency,
+  formatMonthShortTr,
+  getCurrentMonthKey,
+  getNextMonthKey,
   installmentFinishMonthLabel,
   installmentMonthlyPayment,
   installmentRemainingDebt,
@@ -25,6 +28,7 @@ import {
   totalInstallmentsRemainingDebt,
   totalInstallmentsRemainingPrincipal,
 } from '../utils/finance';
+import { getLocalTodayISO } from '../utils/storage';
 import { BottomSheet } from './BottomSheet';
 import { MoneyInput } from './MoneyInput';
 
@@ -68,6 +72,10 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   const [recNote, setRecNote] = useState('');
   const [cashEdit, setCashEdit] = useState(String(cashBalance || ''));
 
+  useEffect(() => {
+    setCashEdit(String(cashBalance || ''));
+  }, [cashBalance]);
+
   const [loanType, setLoanType] = useState<LoanType>('loan');
   const [bankName, setBankName] = useState('Halkbank');
   const [title, setTitle] = useState('');
@@ -82,13 +90,18 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
   const [rawCustomMonthly, setRawCustomMonthly] = useState('');
   const [category, setCategory] = useState(LOAN_CATEGORIES[0]);
 
-  const monthlyTotal = totalInstallmentsMonthlyTRY(installments);
+  const now = new Date();
+  const targetMonthKey =
+    now.getDate() >= 20 ? getNextMonthKey(getCurrentMonthKey()) : getCurrentMonthKey();
+  const targetMonthLabel = formatMonthShortTr(targetMonthKey);
+
+  const monthlyTotal = totalInstallmentsMonthlyTRY(installments, targetMonthKey);
   const remainingDebt = totalInstallmentsRemainingDebt(installments);
   const remainingPrincipal = totalInstallmentsRemainingPrincipal(installments);
 
-  const kmhDebtTotal = installments
-    .filter((i) => i.active && i.loanType === 'kmh')
-    .reduce((s, i) => s + installmentRemainingDebt(i), 0);
+  const activeKmhList = installments.filter((i) => i.active && i.loanType === 'kmh');
+  const activeKmhCount = activeKmhList.length;
+  const kmhDebtTotal = activeKmhList.reduce((s, i) => s + installmentRemainingDebt(i), 0);
   const ccYapDebtTotal = installments
     .filter((i) => i.active && i.loanType !== 'kmh' && i.category === 'Kredi Kartı / Yapılandırma')
     .reduce((s, i) => s + installmentRemainingDebt(i), 0);
@@ -185,9 +198,8 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     paidMonths: loanType === 'kmh' ? 0 : parsedPaid,
     paymentDay: Math.min(31, Math.max(1, parseInt(paymentDay, 10) || 15)),
     firstPaymentMonth: loanType !== 'kmh' && firstPaymentMonth ? firstPaymentMonth : undefined,
-    customMonthlyPayment:
-      loanType !== 'kmh' && parsedCustomMonthly > 0 ? parsedCustomMonthly : undefined,
-    startDate: new Date().toISOString().slice(0, 10),
+    customMonthlyPayment: parsedCustomMonthly > 0 ? parsedCustomMonthly : undefined,
+    startDate: getLocalTodayISO(),
     category,
     active: true,
   };
@@ -216,9 +228,8 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
       paidMonths: loanType === 'kmh' ? 0 : parsedPaid,
       paymentDay: Math.min(31, Math.max(1, parseInt(paymentDay, 10) || 15)),
       firstPaymentMonth: loanType !== 'kmh' && firstPaymentMonth ? firstPaymentMonth : undefined,
-      customMonthlyPayment:
-        loanType !== 'kmh' && parsedCustomMonthly > 0 ? parsedCustomMonthly : undefined,
-      startDate: new Date().toISOString().slice(0, 10),
+      customMonthlyPayment: parsedCustomMonthly > 0 ? parsedCustomMonthly : undefined,
+      startDate: getLocalTodayISO(),
       category,
       active: true,
     };
@@ -245,7 +256,7 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
     onAddReceivable?.({
       person: recPerson.trim(),
       amount: amt,
-      date: new Date().toISOString().slice(0, 10),
+      date: getLocalTodayISO(),
       note: recNote.trim() || undefined,
       paid: false,
     });
@@ -442,7 +453,9 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                 {formatCurrency(remainingDebt)}
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Tüm kalan taksitler + 3 KMH
+                {activeKmhCount > 0
+                  ? `Tüm kalan taksitler + ${activeKmhCount} KMH`
+                  : 'Tüm kalan taksitler'}
               </p>
             </div>
 
@@ -460,13 +473,13 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
 
             <div className="glass-card rounded-3xl p-4">
               <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                Önümüzdeki Ay Yükü
+                {targetMonthLabel} Yükü
               </span>
               <p className="mt-1.5 text-2xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
                 {formatCurrency(monthlyTotal)}
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                O ayki aktif taksit + KMH faizi
+                {targetMonthLabel} aktif taksit + KMH faizi
               </p>
             </div>
           </div>
@@ -745,8 +758,26 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
         title={editingId ? 'Kredi / KMH Düzenle' : 'Yeni Kredi, KMH veya Taksit'}
         subtitle="Faiz oranı, KKDF+BSMV vergisi ve ödenen taksit otomatik hesaplanır"
         onClose={() => setSheetOpen(false)}
+        footer={
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSheetOpen(false)}
+              className="flex-1 rounded-2xl bg-slate-100 dark:bg-slate-800 py-3 text-sm font-semibold text-slate-700 dark:text-slate-300"
+            >
+              Vazgeç
+            </button>
+            <button
+              type="submit"
+              form="installment-form"
+              className="flex-1 rounded-2xl bg-emerald-600 hover:bg-emerald-500 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-600/20"
+            >
+              {editingId ? 'Güncelle' : 'Kaydet'}
+            </button>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form id="installment-form" onSubmit={handleSubmit} className="space-y-4">
           {/* 3-Mode Selector */}
           <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 p-1">
             {(
@@ -881,6 +912,38 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
                     Vergiler dahil efektif aylık oran: <strong>%{previewEffRatePct.toFixed(2).replace('.', ',')}</strong>
                   </p>
                 )}
+              </div>
+            )}
+
+            {/* KMH Payment Day & Optional Fixed Monthly Interest */}
+            {loanType === 'kmh' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Faiz Kesim Günü (1-31)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    max="31"
+                    placeholder="1"
+                    value={paymentDay}
+                    onChange={(e) => setPaymentDay(e.target.value.replace(/^0+/, ''))}
+                    className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-4 py-2.5 text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Sabit Aylık Faiz (Opsiyonel)
+                  </label>
+                  <MoneyInput
+                    value={rawCustomMonthly}
+                    onChange={setRawCustomMonthly}
+                    placeholder="Oto hesapla"
+                    suffix="₺"
+                  />
+                </div>
               </div>
             )}
 
@@ -1067,22 +1130,6 @@ export const InstallmentsTab: React.FC<InstallmentsTabProps> = ({
               )}
             </div>
           )}
-
-          <div className="flex gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => setSheetOpen(false)}
-              className="flex-1 rounded-2xl bg-slate-100 dark:bg-slate-800 py-3 text-sm font-semibold text-slate-700 dark:text-slate-300"
-            >
-              Vazgeç
-            </button>
-            <button
-              type="submit"
-              className="flex-1 rounded-2xl bg-emerald-600 hover:bg-emerald-500 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-600/20"
-            >
-              {editingId ? 'Güncelle' : 'Kaydet'}
-            </button>
-          </div>
         </form>
       </BottomSheet>
     </div>

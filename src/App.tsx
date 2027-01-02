@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CalendarDays,
   CreditCard,
   Eye,
@@ -12,10 +13,23 @@ import {
   RotateCcw,
   Settings,
   Sun,
+  X,
 } from 'lucide-react';
-import { FinanceState, Installment, PaymentGroup, Receivable, Subscription, Transaction } from './types/finance';
-import { loadState, saveState, stripSampleData } from './utils/storage';
-import { getUpcomingRemindersSummary, setPrivacyMasking } from './utils/finance';
+import {
+  FinanceState,
+  Installment,
+  PaymentGroup,
+  PaymentStatus,
+  Receivable,
+  Subscription,
+  Transaction,
+} from './types/finance';
+import { getLocalTodayISO, loadState, saveState, stripSampleData } from './utils/storage';
+import {
+  getNextMonthKey,
+  getUpcomingRemindersSummary,
+  setPrivacyMasking,
+} from './utils/finance';
 import { HerkulLogo } from './components/HerkulLogo';
 import { DashboardTab } from './components/DashboardTab';
 import { PaymentCalendar } from './components/PaymentCalendar';
@@ -46,13 +60,35 @@ interface AndroidThemeWindow extends Window {
   __herkulOnBackPressed?: () => boolean;
 }
 
+let uniqueIdCounter = 0;
+function createUniqueId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID().slice(0, 12)}`;
+  }
+  uniqueIdCounter = (uniqueIdCounter + 1) % 10000;
+  return `${prefix}-${Date.now()}-${uniqueIdCounter}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
 export default function App() {
-  const [state, setState] = useState<FinanceState>(() => loadState());
+  const [state, setState] = useState<FinanceState>(() => {
+    const loaded = loadState();
+    setPrivacyMasking(Boolean(loaded.settings.privacyMode));
+    return loaded;
+  });
   const [activeTab, setActiveTabState] = useState<TabKey>('dashboard');
   const [tabHistory, setTabHistory] = useState<TabKey[]>([]);
   const [txSubTab, setTxSubTab] = useState<TxSubTab>('main');
   const [forecastMode, setForecastMode] = useState<ForecastMode>('future');
   const [calendarInitialOffset, setCalendarInitialOffset] = useState<number | undefined>(undefined);
+  const [calendarFilterBank, setCalendarFilterBank] = useState<string | null>(null);
+  const [calendarMonthKey, setCalendarMonthKey] = useState<string | null>(null);
+  const [quickAddTx, setQuickAddTx] = useState(false);
+  const [storageFullWarning, setStorageFullWarning] = useState(false);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true
+  );
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const [undoToast, setUndoToast] = useState<{ label: string; prev: FinanceState } | null>(null);
@@ -88,11 +124,33 @@ export default function App() {
   const setActiveTab = (next: TabKey, monthOffset?: number) => {
     if (next === 'calendar') {
       setCalendarInitialOffset(monthOffset);
+      if (monthOffset !== undefined) {
+        setCalendarFilterBank(null);
+        setCalendarMonthKey(null);
+      }
     }
     if (next === activeTab) return;
     setTabHistory((prev) => [...prev.slice(-15), activeTab]);
     setActiveTabState(next);
     window.scrollTo({ top: 0 });
+  };
+
+  const handleOpenBankInCalendar = (bankName: string, monthKey: string) => {
+    setCalendarFilterBank(bankName);
+    setCalendarMonthKey(monthKey);
+    setCalendarInitialOffset(undefined);
+    setActiveTab('calendar');
+  };
+
+  const handleClearCalendarExternalFilter = () => {
+    setCalendarFilterBank(null);
+    setCalendarMonthKey(null);
+  };
+
+  const handleQuickAddTransaction = () => {
+    setTxSubTab('main');
+    setQuickAddTx(true);
+    setActiveTab('transactions');
   };
 
   useEffect(() => {
@@ -131,10 +189,14 @@ export default function App() {
   }, [activeTab, tabHistory, txSubTab, forecastMode]);
 
   const privacyMode = Boolean(state.settings.privacyMode);
-  setPrivacyMasking(privacyMode);
 
   useEffect(() => {
-    saveState(state);
+    setPrivacyMasking(privacyMode);
+  }, [privacyMode]);
+
+  useEffect(() => {
+    const savedOk = saveState(state);
+    setStorageFullWarning(!savedOk);
     const win = window as AndroidThemeWindow;
     if (win.HerkulAndroid?.schedulePaymentReminders) {
       const rem = state.settings.reminders ?? { enabled: true, daysBefore: 1, hour: 9 };
@@ -149,20 +211,28 @@ export default function App() {
   }, [state]);
 
   useEffect(() => {
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const isDark =
-      state.settings.theme === 'dark' ||
-      (state.settings.theme === 'system' && prefersDark);
+    if (state.settings.theme !== 'system') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    setSystemPrefersDark(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [state.settings.theme]);
 
-    document.documentElement.classList.toggle('dark', isDark);
+  const isDarkActive =
+    state.settings.theme === 'dark' ||
+    (state.settings.theme === 'system' && systemPrefersDark);
 
-    const themeColor = isDark ? '#070B14' : '#F4F6FA';
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkActive);
+
+    const themeColor = isDarkActive ? '#070B14' : '#F4F6FA';
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', themeColor);
 
     const win = window as AndroidThemeWindow;
-    win.HerkulAndroid?.setThemeColors?.(themeColor, !isDark);
-  }, [state.settings.theme]);
+    win.HerkulAndroid?.setThemeColors?.(themeColor, !isDarkActive);
+  }, [isDarkActive]);
 
   // Hide mobile floating bottom nav when Android keyboard opens
   useEffect(() => {
@@ -202,6 +272,7 @@ export default function App() {
   };
 
   const togglePrivacyMode = () => {
+    setPrivacyMasking(!privacyMode);
     setState((prev) => ({
       ...prev,
       settings: {
@@ -209,6 +280,21 @@ export default function App() {
         privacyMode: !prev.settings.privacyMode,
       },
     }));
+  };
+
+  const handleSetPaymentStatus = (statusKey: string, status: PaymentStatus | null) => {
+    setState((prev) => {
+      const nextStatuses = { ...(prev.paymentStatuses ?? {}) };
+      if (status === null) {
+        delete nextStatuses[statusKey];
+      } else {
+        nextStatuses[statusKey] = status;
+      }
+      return {
+        ...prev,
+        paymentStatuses: nextStatuses,
+      };
+    });
   };
 
   // Safe sample clear: removes ONLY starter sample records, keeping all user-added entries
@@ -219,7 +305,7 @@ export default function App() {
   const addTransaction = (tx: Omit<Transaction, 'id'>) => {
     setState((prev) => ({
       ...prev,
-      transactions: [{ ...tx, id: `tx-${Date.now()}` }, ...prev.transactions],
+      transactions: [{ ...tx, id: createUniqueId('tx') }, ...prev.transactions],
     }));
   };
 
@@ -284,7 +370,7 @@ export default function App() {
   const addSubscription = (sub: Omit<Subscription, 'id'>) => {
     setState((prev) => ({
       ...prev,
-      subscriptions: [{ ...sub, id: `sub-${Date.now()}` }, ...prev.subscriptions],
+      subscriptions: [{ ...sub, id: createUniqueId('sub') }, ...prev.subscriptions],
     }));
   };
 
@@ -317,7 +403,7 @@ export default function App() {
   const addInstallment = (inst: Omit<Installment, 'id'>) => {
     setState((prev) => ({
       ...prev,
-      installments: [{ ...inst, id: `inst-${Date.now()}` }, ...prev.installments],
+      installments: [{ ...inst, id: createUniqueId('inst') }, ...prev.installments],
     }));
   };
 
@@ -331,9 +417,17 @@ export default function App() {
   const incrementInstallmentPaid = (id: string) => {
     setState((prev) => ({
       ...prev,
-      installments: prev.installments.map((i) =>
-        i.id === id ? { ...i, paidMonths: Math.min(i.totalMonths, i.paidMonths + 1) } : i
-      ),
+      installments: prev.installments.map((i) => {
+        if (i.id !== id) return i;
+        if (i.paidMonths >= i.totalMonths) return i;
+        return {
+          ...i,
+          paidMonths: Math.min(i.totalMonths, i.paidMonths + 1),
+          ...(i.firstPaymentMonth
+            ? { firstPaymentMonth: getNextMonthKey(i.firstPaymentMonth) }
+            : {}),
+        };
+      }),
     }));
   };
 
@@ -350,8 +444,8 @@ export default function App() {
   const addPaymentGroup = (group: Omit<PaymentGroup, 'id' | 'createdAt'>) => {
     const created: PaymentGroup = {
       ...group,
-      id: `grp-${Date.now()}`,
-      createdAt: new Date().toISOString().slice(0, 10),
+      id: createUniqueId('grp'),
+      createdAt: getLocalTodayISO(),
     };
     setState((prev) => ({
       ...prev,
@@ -389,7 +483,7 @@ export default function App() {
   const addReceivable = (rec: Omit<Receivable, 'id'>) => {
     setState((prev) => ({
       ...prev,
-      receivables: [{ ...rec, id: `rec-${Date.now()}` }, ...(prev.receivables ?? [])],
+      receivables: [{ ...rec, id: createUniqueId('rec') }, ...(prev.receivables ?? [])],
     }));
   };
 
@@ -431,12 +525,6 @@ export default function App() {
 
   const mobileNavItems = navItems.filter((item) => item.key !== 'settings');
 
-  const isDarkActive =
-    state.settings.theme === 'dark' ||
-    (state.settings.theme === 'system' &&
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches);
-
   return (
     <div className="min-h-dvh bg-[#F4F6FA] dark:bg-[#070B14] text-slate-900 dark:text-slate-100 flex">
       {/* Tablet / Desktop / Landscape Sidebar */}
@@ -448,7 +536,7 @@ export default function App() {
               Herkül Finans
             </p>
             <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 truncate">
-              v2.9.3 • {state.settings.deviceName}
+              v3.0.0 • {state.settings.deviceName}
             </p>
           </div>
         </div>
@@ -518,7 +606,7 @@ export default function App() {
                     Herkül Finans
                   </span>
                   <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    v2.9.3
+                    v3.0.0
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -571,21 +659,55 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 py-4 sm:py-5 pb-32 md:pb-10">
+          {storageFullWarning && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start justify-between gap-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/35 px-4 py-3 text-amber-900 dark:text-amber-200"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                <p className="text-xs font-semibold">
+                  Cihaz depolama alanı dolu: Son değişiklikler yerel belleğe kaydedilemedi.
+                  Ayarlar &gt; JSON Yedekle ile verilerini yedekleyip eski kayıtları temizleyebilirsin.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStorageFullWarning(false)}
+                aria-label="Uyarıyı kapat"
+                className="rounded-lg p-1 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           {activeTab === 'dashboard' && (
             <DashboardTab
               state={state}
               onNavigate={(t, mo) => setActiveTab(t, mo)}
               onClearSampleData={clearSampleData}
+              onSetPaymentStatus={handleSetPaymentStatus}
+              onQuickAddTransaction={handleQuickAddTransaction}
+              onOpenBankInCalendar={handleOpenBankInCalendar}
             />
           )}
           {activeTab === 'calendar' && (
-            <PaymentCalendar state={state} initialMonthOffset={calendarInitialOffset} />
+            <PaymentCalendar
+              state={state}
+              initialMonthOffset={calendarInitialOffset}
+              onSetPaymentStatus={handleSetPaymentStatus}
+              initialBankFilter={calendarFilterBank}
+              initialMonthKey={calendarMonthKey}
+              onClearExternalFilter={handleClearCalendarExternalFilter}
+            />
           )}
           {activeTab === 'forecast' && (
             <ForecastTab
               state={state}
               mode={forecastMode}
               onModeChange={setForecastMode}
+              onSetPaymentStatus={handleSetPaymentStatus}
             />
           )}
           {activeTab === 'transactions' && (
@@ -607,6 +729,8 @@ export default function App() {
               onUpdateGroup={updatePaymentGroup}
               onDeleteGroup={deletePaymentGroup}
               onToggleTxGroup={toggleTransactionGroup}
+              autoOpenAdd={quickAddTx}
+              onAutoOpenHandled={() => setQuickAddTx(false)}
             />
           )}
           {activeTab === 'subscriptions' && (
@@ -643,7 +767,7 @@ export default function App() {
         {undoToast && (
           <div
             role="status"
-            className="fixed bottom-20 md:bottom-6 inset-x-4 md:left-auto md:right-6 md:w-96 z-40 flex items-center justify-between gap-3 rounded-2xl bg-slate-900 dark:bg-slate-800 text-white border border-white/15 px-4 py-3 shadow-2xl"
+            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] md:bottom-6 inset-x-4 md:left-auto md:right-6 md:w-96 z-40 flex items-center justify-between gap-3 rounded-2xl bg-slate-900 dark:bg-slate-800 text-white border border-white/15 px-4 py-3 shadow-2xl"
           >
             <span className="text-xs font-semibold truncate">{undoToast.label}</span>
             <button
@@ -659,7 +783,7 @@ export default function App() {
 
         {/* Floating Glass Pill Bottom Navigation (auto-hides when keyboard opens) */}
         {!keyboardOpen && (
-          <nav className="md:hidden fixed bottom-3 inset-x-3 z-30 rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white/90 dark:bg-[#0D1424]/92 backdrop-blur-xl shadow-2xl shadow-slate-950/30 px-1.5 py-1.5">
+          <nav className="md:hidden fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] inset-x-3 z-30 rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white/90 dark:bg-[#0D1424]/92 backdrop-blur-xl shadow-2xl shadow-slate-950/30 px-1.5 py-1.5">
             <div className="grid grid-cols-6 gap-0.5">
               {mobileNavItems.map((item) => {
                 const active = activeTab === item.key;

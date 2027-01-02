@@ -133,6 +133,8 @@ export interface CreditCardExpense {
   amount: number;
 }
 
+export type PaymentStatus = 'paid' | 'unpaid';
+
 export interface FinanceState {
   schemaVersion: number;
   transactions: Transaction[];
@@ -143,6 +145,7 @@ export interface FinanceState {
   paymentGroups?: PaymentGroup[];
   receivables?: Receivable[];
   cashBalance?: number; // Current positive cash in checking accounts (e.g. İş + Garanti)
+  paymentStatuses?: Record<string, PaymentStatus>; // Keyed by `${monthKey}::${itemKey}`
   settings: AppSettings;
 }
 

@@ -140,7 +140,11 @@ export const PastHistoryView: React.FC<PastHistoryViewProps> = ({ state }) => {
                 type="button"
                 onClick={() => setExpandedMonth(isSel ? null : m.monthKey)}
                 className="flex flex-col items-center h-full justify-end group"
-                title={`${m.label}: Giriş ${shortTRY(m.income)} / Çıkış ${shortTRY(m.expense)}`}
+                title={
+                  state.settings.privacyMode
+                    ? m.label
+                    : `${m.label}: Giriş ${shortTRY(m.income)} / Çıkış ${shortTRY(m.expense)}`
+                }
               >
                 <div className="flex items-end gap-0.5 w-full justify-center h-32">
                   <div

@@ -83,6 +83,15 @@ html.dark .glass-card {
   border-radius: 9999px;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Phone Landscape Optimization (wide but short viewport, e.g. 844x390 / 915x412) */
 @media (max-height: 540px) and (min-width: 640px) {
   .herkul-sidebar {

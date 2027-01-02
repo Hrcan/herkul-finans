@@ -26,7 +26,14 @@ import {
   ThemeMode,
   TransactionType,
 } from '../types/finance';
-import { createEmptyState, createStarterState, slugifyDevice } from '../utils/storage';
+import {
+  createEmptyState,
+  createStarterState,
+  getLocalTodayISO,
+  safeJsonParse,
+  sanitizeFinanceState,
+  slugifyDevice,
+} from '../utils/storage';
 import {
   cycleLabel,
   formatCurrency,
@@ -68,6 +75,14 @@ const CUSTOM_EMOJIS = [
 
 const REMINDER_DAYS_OPTIONS = [0, 1, 2];
 const REMINDER_HOURS_OPTIONS = [8, 9, 10, 19];
+const MAX_JSON_BACKUP_BYTES = 5 * 1024 * 1024;
+
+function sanitizeCsvCell(val: string): string {
+  const str = String(val);
+  const isPureNumber = /^\s*[+-]?\d+([.,]\d+)?\s*$/.test(str);
+  const safe = !isPureNumber && /^[\s]*[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 interface SettingsTabProps {
   state: FinanceState;
@@ -84,6 +99,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
   const [logFilter, setLogFilter] = useState<'all' | LogLevel>('all');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const statementInputRef = useRef<HTMLInputElement>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Bank statement importer state
   const [statementLoading, setStatementLoading] = useState(false);
@@ -107,9 +123,23 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
     return subscribeLogs(() => setLogs(loadLogs()));
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const showToast = (msg: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
     setStatusMsg(msg);
-    setTimeout(() => setStatusMsg(null), 4500);
+    toastTimerRef.current = setTimeout(() => {
+      setStatusMsg(null);
+      toastTimerRef.current = null;
+    }, 4500);
   };
 
   const triggerDownload = (filename: string, content: string, mimeType: string) => {
@@ -133,7 +163,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
     showToast(`Dosya indirildi: ${filename}`);
   };
 
-  const stampBackup = () => {
+  const createStampedBackupPayload = () => {
+    const date = getLocalTodayISO();
+    const slug = slugifyDevice(state.settings.deviceName);
+    const filename = `herkul-finans-${slug}-${date}.json`;
     const nowLabel = new Date().toLocaleString('tr-TR', {
       day: '2-digit',
       month: '2-digit',
@@ -141,46 +174,34 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
       hour: '2-digit',
       minute: '2-digit',
     });
-    onUpdateState({
+    const stampedState: FinanceState = {
       ...state,
       settings: {
         ...state.settings,
         lastBackupAt: nowLabel,
       },
-    });
-  };
-
-  const handleExportJSON = () => {
-    const date = new Date().toISOString().slice(0, 10);
-    const slug = slugifyDevice(state.settings.deviceName);
-    const filename = `herkul-finans-${slug}-${date}.json`;
+    };
     const payload = JSON.stringify(
       {
         app: 'Herkül Finans',
         exportedAt: new Date().toISOString(),
-        deviceName: state.settings.deviceName,
-        data: state,
+        deviceName: stampedState.settings.deviceName,
+        data: stampedState,
       },
       null,
       2
     );
-    stampBackup();
+    onUpdateState(stampedState);
+    return { date, filename, payload };
+  };
+
+  const handleExportJSON = () => {
+    const { filename, payload } = createStampedBackupPayload();
     triggerDownload(filename, payload, 'application/json');
   };
 
   const handleShareBackup = () => {
-    const date = new Date().toISOString().slice(0, 10);
-    const payload = JSON.stringify(
-      {
-        app: 'Herkül Finans',
-        exportedAt: new Date().toISOString(),
-        deviceName: state.settings.deviceName,
-        data: state,
-      },
-      null,
-      2
-    );
-    stampBackup();
+    const { date, filename, payload } = createStampedBackupPayload();
     const win = window as AndroidBridgeWindow;
     if (win.HerkulAndroid?.shareText) {
       win.HerkulAndroid.shareText(`Herkül Finans Yedek (${state.settings.deviceName} - ${date})`, payload);
@@ -195,11 +216,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
         .catch(() => {});
       return;
     }
-    handleExportJSON();
+    triggerDownload(filename, payload, 'application/json');
   };
 
   const handleExportCSV = () => {
-    const date = new Date().toISOString().slice(0, 10);
+    const date = getLocalTodayISO();
     const slug = slugifyDevice(state.settings.deviceName);
     const groupMap = new Map((state.paymentGroups ?? []).map((g) => [g.id, g.name]));
     const rows: string[][] = [
@@ -265,7 +286,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
     const csv =
       '\uFEFF' +
       rows
-        .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';'))
+        .map((r) => r.map((cell) => sanitizeCsvCell(cell)).join(';'))
         .join('\n');
     triggerDownload(`herkul-finans-${slug}-${date}.csv`, csv, 'text/csv');
   };
@@ -273,49 +294,34 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
   const handleImportJSON = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_JSON_BACKUP_BYTES) {
+      addLog('error', 'Backup', 'JSON geri yükleme başarısız: dosya boyutu 5 MB sınırını aşıyor');
+      showToast('Yedek dosyası çok büyük (en fazla 5 MB desteklenir).');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result));
-        const imported: FinanceState = parsed.data ? parsed.data : parsed;
-        if (
-          !Array.isArray(imported.transactions) ||
-          !Array.isArray(imported.subscriptions) ||
-          !Array.isArray(imported.installments)
-        ) {
-          addLog('error', 'Backup', 'JSON geri yükleme başarısız: geçersiz dosya formatı', file.name);
+        const parsed = safeJsonParse<Record<string, unknown>>(String(reader.result));
+        const candidate =
+          parsed && typeof parsed === 'object' && 'data' in parsed && parsed.data
+            ? parsed.data
+            : parsed;
+        const sanitized = sanitizeFinanceState(candidate, {
+          deviceName: state.settings.deviceName,
+          theme: state.settings.theme,
+        });
+        if (!sanitized) {
+          addLog('error', 'Backup', 'JSON geri yükleme başarısız: geçersiz dosya formatı');
           showToast('Geçersiz yedek dosyası formatı.');
           return;
         }
-        onUpdateState({
-          ...imported,
-          internalTransfers: Array.isArray(imported.internalTransfers)
-            ? imported.internalTransfers
-            : [],
-          creditCardExpenses: Array.isArray(imported.creditCardExpenses)
-            ? imported.creditCardExpenses
-            : [],
-          paymentGroups: Array.isArray(imported.paymentGroups)
-            ? imported.paymentGroups
-            : [],
-          settings: {
-            ...state.settings,
-            ...(imported.settings || {}),
-            customCategories: Array.isArray(imported.settings?.customCategories)
-              ? imported.settings.customCategories
-              : state.settings.customCategories ?? [],
-            reminders: imported.settings?.reminders ?? state.settings.reminders ?? {
-              enabled: true,
-              daysBefore: 1,
-              hour: 9,
-            },
-          },
-        });
+        onUpdateState(sanitized);
         addLog(
           'info',
           'Backup',
-          `JSON yedek geri yüklendi (${imported.transactions.length} işlem, ${imported.subscriptions.length} abonelik, ${imported.installments.length} kredi)`,
-          file.name
+          `JSON yedek geri yüklendi (${sanitized.transactions.length} işlem, ${sanitized.subscriptions.length} abonelik, ${sanitized.installments.length} kredi)`
         );
         showToast('Yedek başarıyla geri yüklendi!');
       } catch (err) {
@@ -348,7 +354,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
         'info',
         'Importer',
         `Ekstre analiz edildi: ${preview.newTransactions.length} yeni işlem, ${preview.newTransfers.length} transfer, ${preview.skippedDuplicates} tekrar atlandı`,
-        `${file.name} (${preview.bankHint})`
+        preview.bankHint
       );
     } catch (err) {
       addLog(
@@ -385,7 +391,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
       'info',
       'Importer',
       `Ekstre içe aktarıldı: +${addedTx.length} işlem, +${addedTr.length} transfer`,
-      statementPreview.fileName
+      statementPreview.bankHint
     );
     showToast(`+${addedTx.length} işlem ve +${addedTr.length} transfer eklendi.`);
     setStatementPreview(null);
@@ -403,7 +409,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
         rates: {
           USD: !Number.isNaN(u) && u > 0 ? u : state.settings.rates.USD,
           EUR: !Number.isNaN(eu) && eu > 0 ? eu : state.settings.rates.EUR,
-          updatedAt: new Date().toISOString().slice(0, 10),
+          updatedAt: getLocalTodayISO(),
         },
       },
     });
@@ -693,7 +699,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
               </div>
               <div className="rounded-xl bg-white/80 dark:bg-slate-900/70 p-2">
                 <p className="text-base font-extrabold text-slate-600 dark:text-slate-300">
-                  {statementPreview.skippedNonIncome}
+                  {statementPreview.skippedNonIncome ?? 0}
                 </p>
                 <p className="text-[10px] text-slate-500">Gelir Dışı Giriş</p>
               </div>
@@ -1078,7 +1084,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ state, onUpdateState }
           <button
             type="button"
             onClick={() => {
-              const date = new Date().toISOString().slice(0, 10);
+              const date = getLocalTodayISO();
               const slug = slugifyDevice(state.settings.deviceName);
               const text = formatLogsAsText(logs, state.settings.deviceName);
               triggerDownload(`herkul-finans-log-${slug}-${date}.txt`, text, 'text/plain');

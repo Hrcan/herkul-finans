@@ -7,11 +7,13 @@ import {
   FinanceState,
   INCOME_CATEGORIES,
   Installment,
+  PaymentStatus,
   Subscription,
   Transaction,
   TransactionFrequency,
   TransactionType,
 } from '../types/finance';
+import { getLocalTodayISO } from './storage';
 
 export function toTRY(amount: number, currency: Currency, rates: ExchangeRates): number {
   if (currency === 'USD') return amount * rates.USD;
@@ -166,23 +168,42 @@ export function kmhPaymentForCalendarMonth(inst: Installment, calendarMonth1To12
   return monthlyEq;
 }
 
-export function totalInstallmentsMonthlyTRY(installments: Installment[]): number {
+export function totalInstallmentsMonthlyTRY(
+  installments: Installment[],
+  monthKey?: string
+): number {
   const now = new Date();
   const startOffset = now.getDate() >= 20 ? 1 : 0;
-  const target = new Date(now.getFullYear(), now.getMonth() + startOffset, 1);
-  const targetKey = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}`;
-  const targetMonth1To12 = target.getMonth() + 1;
+  const baseDate = new Date(now.getFullYear(), now.getMonth() + startOffset, 1);
+  const baseKey = `${baseDate.getFullYear()}-${String(baseDate.getMonth() + 1).padStart(2, '0')}`;
+  const targetKey = monthKey && /^\d{4}-\d{2}$/.test(monthKey) ? monthKey : baseKey;
+  const [ty, tm] = targetKey.split('-').map(Number);
+  const [by, bm] = baseKey.split('-').map(Number);
+  const diffFromBase = (ty - by) * 12 + (tm - bm);
+  const currentMonthKey = getCurrentMonthKey();
 
   return installments
     .filter((i) => i.active && (i.loanType === 'kmh' || installmentRemainingMonths(i) > 0))
     .reduce((sum, i) => {
       if (i.loanType === 'kmh') {
-        return sum + kmhPaymentForCalendarMonth(i, targetMonth1To12);
+        return sum + kmhPaymentForCalendarMonth(i, tm);
       }
-      if (i.firstPaymentMonth && targetKey < i.firstPaymentMonth) {
-        return sum;
+      const rem = installmentRemainingMonths(i);
+      if (rem <= 0) return sum;
+      if (i.firstPaymentMonth && /^\d{4}-\d{2}$/.test(i.firstPaymentMonth)) {
+        if (targetKey < i.firstPaymentMonth) return sum;
+        const [fy, fm] = i.firstPaymentMonth.split('-').map(Number);
+        const activeIdx = (ty - fy) * 12 + (tm - fm);
+        if (activeIdx < 0 || activeIdx >= rem) return sum;
+        return sum + installmentPaymentForStep(i, activeIdx);
       }
-      return sum + installmentPaymentForStep(i, 0);
+      if (diffFromBase >= 0 && diffFromBase < rem) {
+        return sum + installmentPaymentForStep(i, diffFromBase);
+      }
+      if (targetKey === currentMonthKey && diffFromBase === -1 && rem > 0) {
+        return sum + installmentMonthlyPayment(i);
+      }
+      return sum;
     }, 0);
 }
 
@@ -373,7 +394,7 @@ export function getMonthlySummary(state: FinanceState, monthKey: string) {
     state.subscriptions,
     state.settings.rates
   );
-  const installmentsMonthly = totalInstallmentsMonthlyTRY(state.installments);
+  const installmentsMonthly = totalInstallmentsMonthlyTRY(state.installments, monthKey);
   const installmentsRemainingDebt = totalInstallmentsRemainingDebt(state.installments);
   const installmentsRemainingPrincipal = totalInstallmentsRemainingPrincipal(state.installments);
 
@@ -463,14 +484,19 @@ export function cycleLabel(cycle: Subscription['cycle']): string {
 
 export function daysUntilBillingDay(billingDay: number): number {
   const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
   const today = now.getDate();
-  if (billingDay >= today) return billingDay - today;
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  return daysInMonth - today + billingDay;
+  const daysInThisMonth = new Date(y, m + 1, 0).getDate();
+  const clampedThisMonth = Math.min(daysInThisMonth, Math.max(1, billingDay));
+  if (clampedThisMonth >= today) return clampedThisMonth - today;
+  const daysInNextMonth = new Date(y, m + 2, 0).getDate();
+  const clampedNextMonth = Math.min(daysInNextMonth, Math.max(1, billingDay));
+  return daysInThisMonth - today + clampedNextMonth;
 }
 
 export function guessExpenseCategory(title: string): string | null {
-  const t = title.toLowerCase();
+  const t = title.toLocaleLowerCase('tr-TR');
   if (/(eczane|ilaç|ilac|ecz\.)/.test(t)) return 'İlaç / Eczane';
   if (/(hastane|doktor|sağlık|saglik|medical|diyet|klinik|muayene|tahlil|optik|diş)/.test(t))
     return 'Sağlık';
@@ -484,7 +510,7 @@ export function guessExpenseCategory(title: string): string | null {
     return 'Araç Bakım & Sigorta';
   if (/(otel|hotel|hilton|marina|oversea|konaklama|tatil|airbnb|turizm|spa )/.test(t))
     return 'Tatil & Konaklama';
-  if (/(belediye|vergi|gib|gİb|harç|harc|ceza|noter|tapu|nüfus)/.test(t))
+  if (/(belediye|vergi|gib|harç|harc|ceza|noter|tapu|nüfus)/.test(t))
     return 'Vergi & Resmi Ödeme';
   if (/(üniversite|universit|okul|kurs|eğitim|egitim|kitap)/.test(t)) return 'Eğitim';
   if (/(kuaför|kuafor|berber|spor|gym|fitness|macfit|pilates|hamam)/.test(t))
@@ -514,7 +540,7 @@ export function guessExpenseCategory(title: string): string | null {
 }
 
 export function guessSubscriptionCategory(name: string): string | null {
-  const n = name.toLowerCase();
+  const n = name.toLocaleLowerCase('tr-TR');
   if (/(internet|fiber|cep|gsm|hat|turkcell|vodafone|telekom|superonline|turknet)/.test(n))
     return 'İnternet / GSM';
   if (/(claude|chatgpt|gpt|gemini|copilot|perplexity|cursor|midjourney)/.test(n))
@@ -529,18 +555,71 @@ export function guessSubscriptionCategory(name: string): string | null {
   return null;
 }
 
-export interface ForecastMonthItem {
+const MONTH_NAMES_TR = [
+  'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
+  'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
+];
+
+export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const d = new Date(y, (m || 1) - 1 + deltaMonths, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getNextMonthKey(monthKey: string): string {
+  return shiftMonthKey(monthKey, 1);
+}
+
+export function getPrevMonthKey(monthKey: string): string {
+  return shiftMonthKey(monthKey, -1);
+}
+
+export function formatMonthShortTr(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const name = MONTH_NAMES_TR[((m || 1) - 1 + 12) % 12] ?? 'Oca';
+  return `${name} ${String(y || 2027).slice(-2)}`;
+}
+
+export function getPaymentStatusKey(monthKey: string, itemKey: string): string {
+  return `${monthKey}::${itemKey}`;
+}
+
+export function getCarryoverOriginKey(originMonthKey: string, originItemKey: string): string {
+  const cleanOrigin = originItemKey.startsWith('carry:')
+    ? originItemKey.replace(/^carry:[^:]+:/, '')
+    : originItemKey;
+  return `carry:${originMonthKey}:${cleanOrigin}`;
+}
+
+export function getPaymentStatus(
+  state: FinanceState,
+  monthKey: string,
+  itemKey: string
+): PaymentStatus | 'pending' {
+  const val = state.paymentStatuses?.[getPaymentStatusKey(monthKey, itemKey)];
+  return val === 'paid' || val === 'unpaid' ? val : 'pending';
+}
+
+export interface MonthlyScheduleItem {
   id: string;
+  itemKey: string;
+  statusKey: string;
   day: number;
   title: string;
   bankName?: string;
   amount: number;
-  kind: 'loan' | 'cc' | 'kmh' | 'sub' | 'bill';
+  kind: 'loan' | 'cc' | 'kmh' | 'sub' | 'bill' | 'carryover';
   badge?: string;
+  status: PaymentStatus | 'pending';
+  isCarryover?: boolean;
+  isSimulated?: boolean;
+  originMonthKey?: string;
+  originMonthLabel?: string;
 }
 
-export interface ForecastMonth {
-  index: number;
+export type ForecastMonthItem = MonthlyScheduleItem;
+
+export interface MonthPaymentSchedule {
   monthKey: string;
   label: string;
   income: number;
@@ -550,11 +629,24 @@ export interface ForecastMonth {
   loanPayments: number;
   ccPayments: number;
   kmhInterest: number;
+  carryoverTotal: number;
+  scheduledTotal: number;
+  paidTotal: number;
+  unpaidCarryoutTotal: number;
+  pendingTotal: number;
+  remainingToPay: number;
   totalOutflow: number;
   net: number;
-  cumulative: number;
+  paidCount: number;
+  unpaidCount: number;
+  pendingCount: number;
   finishingInstallments: string[];
-  items: ForecastMonthItem[];
+  items: MonthlyScheduleItem[];
+}
+
+export interface ForecastMonth extends MonthPaymentSchedule {
+  index: number;
+  cumulative: number;
 }
 
 export interface ForecastResult {
@@ -566,11 +658,6 @@ export interface ForecastResult {
   annualSubscriptions: number;
   totalPeriodSubscriptions: number;
 }
-
-const MONTH_NAMES_TR = [
-  'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
-  'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
-];
 
 export function occursInMonth(tx: Transaction, targetYear: number, targetMonthZeroIdx: number): boolean {
   const freq = getTransactionFrequency(tx);
@@ -586,179 +673,349 @@ export function occursInMonth(tx: Transaction, targetYear: number, targetMonthZe
   return diffMonths % step === 0;
 }
 
+function hasAnyUnpaidStatusInMonth(state: FinanceState, monthKey: string): boolean {
+  const map = state.paymentStatuses;
+  if (!map) return false;
+  const prefix = `${monthKey}::`;
+  for (const [k, v] of Object.entries(map)) {
+    if (v === 'unpaid' && k.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+interface BaseMonthData {
+  income: number;
+  fixedExpenses: number;
+  subscriptions: number;
+  loanPayments: number;
+  ccPayments: number;
+  kmhInterest: number;
+  finishingInstallments: string[];
+  items: MonthlyScheduleItem[];
+}
+
+function computeBasePlannedMonth(
+  state: FinanceState,
+  monthKey: string,
+  extraMonthlyExpense = 0,
+  extraMonthlyIncome = 0
+): BaseMonthData {
+  const [y, month1To12] = monthKey.split('-').map(Number);
+  const m = (month1To12 || 1) - 1;
+  const now = new Date();
+  const currentMonthKey = getCurrentMonthKey();
+  const startOffset = now.getDate() >= 20 ? 1 : 0;
+  const baseDate = new Date(now.getFullYear(), now.getMonth() + startOffset, 1);
+  const baseKey = `${baseDate.getFullYear()}-${String(baseDate.getMonth() + 1).padStart(2, '0')}`;
+  const [by, bm] = baseKey.split('-').map(Number);
+  const diffFromBase = (y - by) * 12 + (month1To12 - bm);
+
+  const hasActiveInstallments = state.installments.some((i) => i.active);
+  const excludedGroupIds = getExcludedGroupIds(state);
+
+  let income = extraMonthlyIncome;
+  let fixedExpenses = extraMonthlyExpense;
+  let subscriptions = 0;
+  let loanPayments = 0;
+  let ccPayments = 0;
+  let kmhInterest = 0;
+  const finishingInstallments: string[] = [];
+  const items: MonthlyScheduleItem[] = [];
+
+  if (extraMonthlyExpense > 0) {
+    const simKey = 'sim:extra-expense';
+    items.push({
+      id: `sim-exp-${monthKey}`,
+      itemKey: simKey,
+      statusKey: getPaymentStatusKey(monthKey, simKey),
+      day: 15,
+      title: 'Simülatör Ek Aylık Gider',
+      amount: extraMonthlyExpense,
+      kind: 'bill',
+      badge: 'Simülasyon',
+      status: 'pending',
+      isSimulated: true,
+    });
+  }
+
+  for (const tx of state.transactions) {
+    if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
+    if (!occursInMonth(tx, y, m)) continue;
+    if (tx.type === 'income') {
+      income += tx.amount;
+      continue;
+    }
+    if (
+      monthKey === currentMonthKey &&
+      getTransactionFrequency(tx) === 'once' &&
+      hasActiveInstallments &&
+      isLoanOrKmhDuplicateTx(tx)
+    ) {
+      continue;
+    }
+    const day = parseInt(tx.date.slice(8, 10), 10) || 1;
+    const isCC = tx.category === 'Kredi Kartı / Yapılandırma';
+    if (isCC) ccPayments += tx.amount;
+    else fixedExpenses += tx.amount;
+
+    const itemKey = `tx:${tx.id}`;
+    items.push({
+      id: `tx-${tx.id}-${monthKey}`,
+      itemKey,
+      statusKey: getPaymentStatusKey(monthKey, itemKey),
+      day,
+      title: tx.title,
+      bankName: tx.bankName,
+      amount: tx.amount,
+      kind: isCC ? 'cc' : 'bill',
+      badge: getTransactionFrequency(tx) === 'once' ? 'Tek Seferlik' : 'Sabit Fatura',
+      status: getPaymentStatus(state, monthKey, itemKey),
+    });
+  }
+
+  for (const sub of state.subscriptions) {
+    if (!sub.active) continue;
+    const amt = subscriptionMonthlyTRY(sub, state.settings.rates);
+    subscriptions += amt;
+    const itemKey = `sub:${sub.id}`;
+    items.push({
+      id: `sub-${sub.id}-${monthKey}`,
+      itemKey,
+      statusKey: getPaymentStatusKey(monthKey, itemKey),
+      day: sub.billingDay,
+      title: sub.name,
+      bankName: sub.bankName,
+      amount: amt,
+      kind: 'sub',
+      badge: 'Abonelik',
+      status: getPaymentStatus(state, monthKey, itemKey),
+    });
+  }
+
+  for (const inst of state.installments) {
+    if (!inst.active) continue;
+    const payDay = inst.paymentDay ?? (parseInt(inst.startDate.slice(8, 10), 10) || 1);
+    if (inst.loanType === 'kmh') {
+      const kmhAmt = kmhPaymentForCalendarMonth(inst, month1To12);
+      if (kmhAmt > 0) {
+        kmhInterest += kmhAmt;
+        const itemKey = `kmh:${inst.id}`;
+        items.push({
+          id: `kmh-${inst.id}-${monthKey}`,
+          itemKey,
+          statusKey: getPaymentStatusKey(monthKey, itemKey),
+          day: payDay,
+          title: inst.title,
+          bankName: inst.bankName,
+          amount: kmhAmt,
+          kind: 'kmh',
+          badge:
+            inst.kmhBillingMonths && inst.kmhBillingMonths.length > 0
+              ? '3 Aylık KMH Faizi'
+              : 'Aylık KMH Faizi',
+          status: getPaymentStatus(state, monthKey, itemKey),
+        });
+      }
+      continue;
+    }
+
+    const rem = installmentRemainingMonths(inst);
+    if (rem <= 0) continue;
+
+    let activeIdx = -1;
+    let amt = 0;
+    if (inst.firstPaymentMonth && /^\d{4}-\d{2}$/.test(inst.firstPaymentMonth)) {
+      if (monthKey < inst.firstPaymentMonth) continue;
+      const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
+      activeIdx = (y - fy) * 12 + (month1To12 - fm);
+      if (activeIdx < 0 || activeIdx >= rem) continue;
+      amt = installmentPaymentForStep(inst, activeIdx);
+    } else if (diffFromBase >= 0 && diffFromBase < rem) {
+      activeIdx = diffFromBase;
+      amt = installmentPaymentForStep(inst, activeIdx);
+    } else if (monthKey === currentMonthKey && diffFromBase === -1 && rem > 0) {
+      activeIdx = 0;
+      amt = installmentMonthlyPayment(inst);
+    } else {
+      continue;
+    }
+
+    const isCC = inst.category === 'Kredi Kartı / Yapılandırma';
+    if (isCC) ccPayments += amt;
+    else loanPayments += amt;
+
+    const installmentNo = inst.paidMonths + activeIdx + 1;
+    const itemKey = `inst:${inst.id}`;
+    items.push({
+      id: `inst-${inst.id}-${monthKey}`,
+      itemKey,
+      statusKey: getPaymentStatusKey(monthKey, itemKey),
+      day: payDay,
+      title: inst.title,
+      bankName: inst.bankName,
+      amount: amt,
+      kind: isCC ? 'cc' : 'loan',
+      badge: `${installmentNo}/${inst.totalMonths} Taksit`,
+      status: getPaymentStatus(state, monthKey, itemKey),
+    });
+
+    if (activeIdx === rem - 1) {
+      finishingInstallments.push(inst.title);
+    }
+  }
+
+  return {
+    income,
+    fixedExpenses,
+    subscriptions,
+    loanPayments,
+    ccPayments,
+    kmhInterest,
+    finishingInstallments,
+    items,
+  };
+}
+
+function getCarryoverItemsIntoMonth(
+  state: FinanceState,
+  targetMonthKey: string,
+  depth = 0
+): MonthlyScheduleItem[] {
+  if (depth >= 6) return [];
+  const prevMonthKey = getPrevMonthKey(targetMonthKey);
+  if (!hasAnyUnpaidStatusInMonth(state, prevMonthKey)) return [];
+  if (hasRecordedBankStatement(state, prevMonthKey)) return [];
+
+  const prevCarryovers = getCarryoverItemsIntoMonth(state, prevMonthKey, depth + 1);
+  const prevBase = computeBasePlannedMonth(state, prevMonthKey, 0, 0);
+  const prevAll = [...prevCarryovers, ...prevBase.items];
+
+  const carried: MonthlyScheduleItem[] = [];
+  for (const prevItem of prevAll) {
+    if (prevItem.isSimulated) continue;
+    if (prevItem.status !== 'unpaid') continue;
+
+    const originMonthKey = prevItem.originMonthKey ?? prevMonthKey;
+    const originMonthLabel = prevItem.originMonthLabel ?? formatMonthShortTr(originMonthKey);
+    const carryItemKey = getCarryoverOriginKey(originMonthKey, prevItem.itemKey);
+    const statusKey = getPaymentStatusKey(targetMonthKey, carryItemKey);
+
+    carried.push({
+      id: `carry-${originMonthKey}-${prevItem.itemKey}-${targetMonthKey}`,
+      itemKey: carryItemKey,
+      statusKey,
+      day: 1,
+      title: prevItem.title,
+      bankName: prevItem.bankName,
+      amount: prevItem.amount,
+      kind: 'carryover',
+      badge: `Önceki Aydan Devreden (${originMonthLabel})`,
+      status: getPaymentStatus(state, targetMonthKey, carryItemKey),
+      isCarryover: true,
+      originMonthKey,
+      originMonthLabel,
+    });
+  }
+
+  return carried;
+}
+
+export function getMonthPaymentSchedule(
+  state: FinanceState,
+  monthKey: string,
+  extraMonthlyExpense = 0,
+  extraMonthlyIncome = 0
+): MonthPaymentSchedule {
+  const base = computeBasePlannedMonth(state, monthKey, extraMonthlyExpense, extraMonthlyIncome);
+  const carryovers = getCarryoverItemsIntoMonth(state, monthKey, 0);
+  const items = [...carryovers, ...base.items];
+
+  items.sort((a, b) => {
+    if (a.isCarryover && !b.isCarryover) return -1;
+    if (!a.isCarryover && b.isCarryover) return 1;
+    return a.day - b.day || b.amount - a.amount;
+  });
+
+  const carryoverTotal = carryovers.reduce((s, it) => s + it.amount, 0);
+  const installments = base.loanPayments + base.ccPayments + base.kmhInterest;
+  const scheduledTotal = base.fixedExpenses + base.subscriptions + installments + carryoverTotal;
+
+  let paidTotal = 0;
+  let unpaidCarryoutTotal = 0;
+  let pendingTotal = 0;
+  let paidCount = 0;
+  let unpaidCount = 0;
+  let pendingCount = 0;
+
+  for (const it of items) {
+    if (it.isSimulated) {
+      pendingTotal += it.amount;
+      continue;
+    }
+    if (it.status === 'paid') {
+      paidTotal += it.amount;
+      paidCount += 1;
+    } else if (it.status === 'unpaid') {
+      unpaidCarryoutTotal += it.amount;
+      unpaidCount += 1;
+    } else {
+      pendingTotal += it.amount;
+      pendingCount += 1;
+    }
+  }
+
+  // Deferring an unpaid item to next month reduces this month's actual cash outflow
+  // and adds it to next month's carryoverTotal, preventing double-counting across months.
+  const totalOutflow = Math.max(0, scheduledTotal - unpaidCarryoutTotal);
+  const net = base.income - totalOutflow;
+
+  return {
+    monthKey,
+    label: formatMonthShortTr(monthKey),
+    income: base.income,
+    fixedExpenses: base.fixedExpenses,
+    subscriptions: base.subscriptions,
+    installments,
+    loanPayments: base.loanPayments,
+    ccPayments: base.ccPayments,
+    kmhInterest: base.kmhInterest,
+    carryoverTotal,
+    scheduledTotal,
+    paidTotal,
+    unpaidCarryoutTotal,
+    pendingTotal,
+    remainingToPay: pendingTotal,
+    totalOutflow,
+    net,
+    paidCount,
+    unpaidCount,
+    pendingCount,
+    finishingInstallments: base.finishingInstallments,
+    items,
+  };
+}
+
 export function generateForecast(
   state: FinanceState,
   horizonMonths = 12,
   extraMonthlyIncome = 0,
   extraMonthlyExpense = 0
 ): ForecastResult {
-  const monthlySubs = totalSubscriptionsMonthlyTRY(state.subscriptions, state.settings.rates);
   const annualSubscriptions = totalSubscriptionsYearlyTRY(state.subscriptions, state.settings.rates);
-
   const now = new Date();
   const startOffset = now.getDate() >= 20 ? 1 : 0;
-  const hasActiveInstallments = state.installments.some((i) => i.active);
-  const excludedGroupIds = getExcludedGroupIds(state);
   const months: ForecastMonth[] = [];
   let cumulative = 0;
 
   for (let i = 0; i < horizonMonths; i++) {
     const d = new Date(now.getFullYear(), now.getMonth() + startOffset + i, 1);
-    const y = d.getFullYear();
-    const m = d.getMonth();
-    const month1To12 = m + 1;
-    const monthKey = `${y}-${String(month1To12).padStart(2, '0')}`;
-    const label = `${MONTH_NAMES_TR[m]} ${String(y).slice(-2)}`;
-
-    let monthIncome = extraMonthlyIncome;
-    let monthExpense = extraMonthlyExpense;
-    let loanPayments = 0;
-    let ccPayments = 0;
-    let kmhInterest = 0;
-    const items: ForecastMonthItem[] = [];
-
-    if (extraMonthlyExpense > 0) {
-      items.push({
-        id: `sim-exp-${monthKey}`,
-        day: 15,
-        title: 'Simülatör Ek Aylık Gider',
-        amount: extraMonthlyExpense,
-        kind: 'bill',
-        badge: 'Simülasyon',
-      });
-    }
-
-    for (const tx of state.transactions) {
-      if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
-      if (occursInMonth(tx, y, m)) {
-        if (tx.type === 'income') {
-          monthIncome += tx.amount;
-        } else {
-          if (
-            i === 0 &&
-            startOffset === 0 &&
-            getTransactionFrequency(tx) === 'once' &&
-            hasActiveInstallments &&
-            isLoanOrKmhDuplicateTx(tx)
-          ) {
-            continue;
-          }
-          const day = parseInt(tx.date.slice(8, 10), 10) || 1;
-          const isCC = tx.category === 'Kredi Kartı / Yapılandırma';
-          if (isCC) {
-            ccPayments += tx.amount;
-          } else {
-            monthExpense += tx.amount;
-          }
-          items.push({
-            id: `tx-${tx.id}-${monthKey}`,
-            day,
-            title: tx.title,
-            bankName: tx.bankName,
-            amount: tx.amount,
-            kind: isCC ? 'cc' : 'bill',
-            badge: getTransactionFrequency(tx) === 'once' ? 'Tek Seferlik' : 'Sabit Fatura',
-          });
-        }
-      }
-    }
-
-    for (const sub of state.subscriptions) {
-      if (!sub.active) continue;
-      const amt = subscriptionMonthlyTRY(sub, state.settings.rates);
-      items.push({
-        id: `sub-${sub.id}-${monthKey}`,
-        day: sub.billingDay,
-        title: sub.name,
-        bankName: sub.bankName,
-        amount: amt,
-        kind: 'sub',
-        badge: 'Abonelik',
-      });
-    }
-
-    const finishingInstallments: string[] = [];
-
-    for (const inst of state.installments) {
-      if (!inst.active) continue;
-      const payDay = inst.paymentDay ?? (parseInt(inst.startDate.slice(8, 10), 10) || 1);
-      if (inst.loanType === 'kmh') {
-        const kmhAmt = kmhPaymentForCalendarMonth(inst, month1To12);
-        if (kmhAmt > 0) {
-          kmhInterest += kmhAmt;
-          items.push({
-            id: `kmh-${inst.id}-${monthKey}`,
-            day: payDay,
-            title: inst.title,
-            bankName: inst.bankName,
-            amount: kmhAmt,
-            kind: 'kmh',
-            badge:
-              inst.kmhBillingMonths && inst.kmhBillingMonths.length > 0
-                ? '3 Aylık KMH Faizi'
-                : 'Aylık KMH Faizi',
-          });
-        }
-        continue;
-      }
-
-      const rem = installmentRemainingMonths(inst);
-      if (rem <= 0) continue;
-      let activeIdx = -1;
-      if (inst.firstPaymentMonth) {
-        if (monthKey < inst.firstPaymentMonth) continue;
-        const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
-        activeIdx = (y - fy) * 12 + (m - (fm - 1));
-      } else {
-        activeIdx = i;
-      }
-
-      if (activeIdx >= 0 && activeIdx < rem) {
-        const amt = installmentPaymentForStep(inst, activeIdx);
-        const isCC = inst.category === 'Kredi Kartı / Yapılandırma';
-        if (isCC) ccPayments += amt;
-        else loanPayments += amt;
-
-        const installmentNo = inst.paidMonths + activeIdx + 1;
-        items.push({
-          id: `inst-${inst.id}-${monthKey}`,
-          day: payDay,
-          title: inst.title,
-          bankName: inst.bankName,
-          amount: amt,
-          kind: isCC ? 'cc' : 'loan',
-          badge: `${installmentNo}/${inst.totalMonths} Taksit`,
-        });
-
-        if (activeIdx === rem - 1) {
-          finishingInstallments.push(inst.title);
-        }
-      }
-    }
-
-    items.sort((a, b) => a.day - b.day || b.amount - a.amount);
-
-    const instPayment = loanPayments + ccPayments + kmhInterest;
-    const totalOutflow = monthExpense + monthlySubs + instPayment;
-    const net = monthIncome - totalOutflow;
-    cumulative += net;
-
+    const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const schedule = getMonthPaymentSchedule(state, monthKey, extraMonthlyExpense, extraMonthlyIncome);
+    cumulative += schedule.net;
     months.push({
+      ...schedule,
       index: i + 1,
-      monthKey,
-      label,
-      income: monthIncome,
-      fixedExpenses: monthExpense,
-      subscriptions: monthlySubs,
-      installments: instPayment,
-      loanPayments,
-      ccPayments,
-      kmhInterest,
-      totalOutflow,
-      net,
       cumulative,
-      finishingInstallments,
-      items,
     });
   }
 
@@ -863,6 +1120,7 @@ export interface PastHistoryResult {
 
 export function generatePastHistory(state: FinanceState, monthsBack = 12): PastHistoryResult {
   const now = new Date();
+  const todayStr = getLocalTodayISO(now);
   const months: PastMonthSummary[] = [];
   const excludedGroupIds = getExcludedGroupIds(state);
   let runningCarryOver = 0;
@@ -884,6 +1142,7 @@ export function generatePastHistory(state: FinanceState, monthsBack = 12): PastH
     for (const tx of state.transactions) {
       if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
       if (!tx.date || getMonthKey(tx.date) !== monthKey) continue;
+      if (tx.date > todayStr) continue;
       txCount += 1;
       if (tx.type === 'income') {
         income += tx.amount;
@@ -897,7 +1156,7 @@ export function generatePastHistory(state: FinanceState, monthsBack = 12): PastH
 
     let internalTransferVolume = 0;
     for (const tr of state.internalTransfers ?? []) {
-      if (tr.date && getMonthKey(tr.date) === monthKey) {
+      if (tr.date && tr.date <= todayStr && getMonthKey(tr.date) === monthKey) {
         internalTransferVolume += tr.amount;
       }
     }
@@ -949,7 +1208,7 @@ export function detectPlatformName(title: string): string | null {
   const u = title.toUpperCase();
   if (u.includes('VOICEMAKER')) return 'Voicemaker Media';
   if (u.includes('LIVU')) return 'LivU';
-  if (u.includes('AMAR')) return 'Amar Chat';
+  if (/\bAMAR\b/.test(u) || u.includes('AMAR CHAT')) return 'Amar Chat';
   if (u.includes('TANGO')) return 'Tango Live';
   if (u.includes('MOBILEALPHA')) return 'Google MobileAlphaLI';
   if (u.includes('GOOGLE HONG')) return 'Google Hong';
@@ -1018,51 +1277,87 @@ export function getUpcomingRemindersSummary(
   const windowDays = Math.max(0, daysBefore);
   const items: { label: string; amount: number; daysUntil: number }[] = [];
 
-  for (const sub of state.subscriptions) {
-    if (!sub.active) continue;
-    const d = daysUntilBillingDay(sub.billingDay);
-    if (d <= windowDays) {
-      items.push({
-        label: sub.name,
-        amount: subscriptionMonthlyTRY(sub, state.settings.rates),
-        daysUntil: d,
-      });
-    }
-  }
-
-  const currentMonthKey = getCurrentMonthKey();
-  for (const inst of state.installments) {
-    if (!inst.active || inst.loanType === 'kmh') continue;
-    if (installmentRemainingMonths(inst) <= 0) continue;
-    if (inst.firstPaymentMonth && currentMonthKey < inst.firstPaymentMonth) continue;
-    const payDay = inst.paymentDay ?? (parseInt(inst.startDate.slice(8, 10), 10) || 15);
-    const d = daysUntilBillingDay(payDay);
-    if (d <= windowDays) {
-      items.push({
-        label: inst.title,
-        amount: installmentMonthlyPayment(inst),
-        daysUntil: d,
-      });
-    }
-  }
-
   const now = new Date();
   const y = now.getFullYear();
   const m = now.getMonth();
-  for (const tx of state.transactions) {
-    if (tx.type !== 'expense') continue;
-    const freq = getTransactionFrequency(tx);
-    if (freq === 'once') continue;
-    if (!occursInMonth(tx, y, m)) continue;
-    const day = parseInt(tx.date.slice(8, 10), 10) || 1;
-    const d = daysUntilBillingDay(day);
-    if (d <= windowDays) {
+  const today = now.getDate();
+  const daysInThisMonth = new Date(y, m + 1, 0).getDate();
+  const currentMonthKey = getCurrentMonthKey();
+  const nextMonthKey = getNextMonthKey(currentMonthKey);
+  const excludedGroupIds = getExcludedGroupIds(state);
+
+  const resolveDueMonth = (dayOfMonth: number): { dueMonthKey: string; dueYear: number; dueMonth1To12: number } => {
+    const clamped = Math.min(daysInThisMonth, Math.max(1, dayOfMonth));
+    const dueMonthKey = clamped >= today ? currentMonthKey : nextMonthKey;
+    const [dy, dm] = dueMonthKey.split('-').map(Number);
+    return { dueMonthKey, dueYear: dy, dueMonth1To12: dm };
+  };
+
+  for (const sub of state.subscriptions) {
+    if (!sub.active) continue;
+    const d = daysUntilBillingDay(sub.billingDay);
+    if (d > windowDays) continue;
+    const { dueMonthKey } = resolveDueMonth(sub.billingDay);
+    if (getPaymentStatus(state, dueMonthKey, `sub:${sub.id}`) === 'paid') continue;
+    items.push({
+      label: sub.name,
+      amount: subscriptionMonthlyTRY(sub, state.settings.rates),
+      daysUntil: d,
+    });
+  }
+
+  for (const inst of state.installments) {
+    if (!inst.active) continue;
+    const payDay = inst.paymentDay ?? (parseInt(inst.startDate.slice(8, 10), 10) || 15);
+    const d = daysUntilBillingDay(payDay);
+    if (d > windowDays) continue;
+    const { dueMonthKey, dueYear, dueMonth1To12 } = resolveDueMonth(payDay);
+
+    if (inst.loanType === 'kmh') {
+      const kmhAmt = kmhPaymentForCalendarMonth(inst, dueMonth1To12);
+      if (kmhAmt <= 0) continue;
+      if (getPaymentStatus(state, dueMonthKey, `kmh:${inst.id}`) === 'paid') continue;
       items.push({
-        label: tx.title,
-        amount: tx.amount,
+        label: inst.title,
+        amount: kmhAmt,
         daysUntil: d,
       });
+      continue;
     }
+
+    const rem = installmentRemainingMonths(inst);
+    if (rem <= 0) continue;
+    if (inst.firstPaymentMonth && dueMonthKey < inst.firstPaymentMonth) continue;
+    let activeIdx = 0;
+    if (inst.firstPaymentMonth && /^\d{4}-\d{2}$/.test(inst.firstPaymentMonth)) {
+      const [fy, fm] = inst.firstPaymentMonth.split('-').map(Number);
+      activeIdx = (dueYear - fy) * 12 + (dueMonth1To12 - fm);
+      if (activeIdx < 0 || activeIdx >= rem) continue;
+    }
+    if (getPaymentStatus(state, dueMonthKey, `inst:${inst.id}`) === 'paid') continue;
+    items.push({
+      label: inst.title,
+      amount: installmentPaymentForStep(inst, activeIdx),
+      daysUntil: d,
+    });
+  }
+
+  for (const tx of state.transactions) {
+    if (tx.type !== 'expense') continue;
+    if (tx.groupId && excludedGroupIds.has(tx.groupId)) continue;
+    const freq = getTransactionFrequency(tx);
+    if (freq === 'once') continue;
+    const day = parseInt(tx.date.slice(8, 10), 10) || 1;
+    const d = daysUntilBillingDay(day);
+    if (d > windowDays) continue;
+    const { dueMonthKey, dueYear, dueMonth1To12 } = resolveDueMonth(day);
+    if (!occursInMonth(tx, dueYear, dueMonth1To12 - 1)) continue;
+    if (getPaymentStatus(state, dueMonthKey, `tx:${tx.id}`) === 'paid') continue;
+    items.push({
+      label: tx.title,
+      amount: tx.amount,
+      daysUntil: d,
+    });
   }
 
   items.sort((a, b) => a.daysUntil - b.daysUntil || b.amount - a.amount);

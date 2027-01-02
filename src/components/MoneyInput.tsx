@@ -34,16 +34,11 @@ export function parseDisplayNumber(input: string): string {
     const decDigits = rest.join('').replace(/\D/g, '').slice(0, 2);
     return `${intDigits || '0'}.${decDigits}`;
   }
-  // If a single dot is present (e.g. Android decimal keypad emits "." instead of ","),
-  // treat it as decimal when it ends with "." or has 1-2 digits after it (125.50 -> 125.50),
-  // while preserving 3-digit Turkish thousand grouping (100.000 -> 100000).
-  const dots = (input.match(/\./g) || []).length;
-  if (dots === 1) {
-    const [intRaw, decRaw] = input.split('.');
-    if (decRaw.length <= 2 && /^\d*$/.test(decRaw)) {
-      const intDigits = intRaw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
-      return `${intDigits || '0'}.${decRaw}`;
-    }
+  // Only treat '.' as decimal when the user just pressed '.' at the end (Android decimal keypad),
+  // immediately normalizing it to ',' on re-render; any earlier '.' is a thousand separator.
+  if (input.endsWith('.')) {
+    const intDigits = input.slice(0, -1).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+    return `${intDigits || '0'}.`;
   }
   const digits = input.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
   return digits;

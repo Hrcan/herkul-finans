@@ -34,8 +34,10 @@ import {
   getMonthKey,
   getTransactionFrequency,
   guessExpenseCategory,
+  occursInMonth,
   transactionMonthlyEquivalent,
 } from '../utils/finance';
+import { getLocalTodayISO } from '../utils/storage';
 import { BottomSheet } from './BottomSheet';
 import {
   CreditCardDetailView,
@@ -56,6 +58,8 @@ interface TransactionsTabProps {
   categoryBudgets?: Record<string, number>;
   subTab?: SubTabKey;
   onSubTabChange?: (next: SubTabKey) => void;
+  autoOpenAdd?: boolean;
+  onAutoOpenHandled?: () => void;
   onAdd: (tx: Omit<Transaction, 'id'>) => void;
   onUpdate: (tx: Transaction) => void;
   onDelete: (id: string) => void;
@@ -117,6 +121,8 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   categoryBudgets = {},
   subTab: controlledSubTab,
   onSubTabChange,
+  autoOpenAdd,
+  onAutoOpenHandled,
   onAdd,
   onUpdate,
   onDelete,
@@ -179,10 +185,11 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState(expenseCategories[0]);
   const [categoryTouched, setCategoryTouched] = useState(false);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => getLocalTodayISO());
   const [frequency, setFrequency] = useState<TransactionFrequency>('once');
   const [bankName, setBankName] = useState('');
   const [groupId, setGroupId] = useState<string>('');
+  const [note, setNote] = useState('');
 
   const categories = type === 'income' ? incomeCategories : expenseCategories;
 
@@ -223,12 +230,21 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     setAmount('');
     setCategory(expenseCategories[0]);
     setCategoryTouched(false);
-    setDate(new Date().toISOString().slice(0, 10));
+    setDate(getLocalTodayISO());
     setFrequency('once');
     setBankName('');
     setGroupId('');
+    setNote('');
     setSheetOpen(true);
   };
+
+  useEffect(() => {
+    if (autoOpenAdd) {
+      openNew();
+      onAutoOpenHandled?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenAdd]);
 
   const openEdit = (tx: Transaction) => {
     setEditingId(tx.id);
@@ -244,6 +260,7 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
     setFrequency(getTransactionFrequency(tx));
     setBankName(tx.bankName || '');
     setGroupId(tx.groupId || '');
+    setNote(tx.note || '');
     setSheetOpen(true);
   };
 
@@ -277,13 +294,14 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
       frequency,
       bankName: bankName.trim() || undefined,
       groupId: groupId || undefined,
+      note: note.trim() || undefined,
     };
 
     if (editingId) {
-      onUpdate({ ...payload, id: editingId });
       if (bulkApplySimilar && matchingSimilarCount > 0 && onBulkUpdateCategory) {
         onBulkUpdateCategory(title.trim(), category, type);
       }
+      onUpdate({ ...payload, id: editingId });
     } else {
       onAdd(payload);
     }
@@ -318,22 +336,23 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
 
   // Base filtered transactions (type + month + search) BEFORE category chip selection
   const baseFiltered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
+    const selectedYear = selectedMonth !== 'ALL' ? parseInt(selectedMonth.slice(0, 4), 10) : 0;
+    const selectedMonthIdx =
+      selectedMonth !== 'ALL' ? (parseInt(selectedMonth.slice(5, 7), 10) || 1) - 1 : 0;
     return transactions
       .filter((t) => (filter === 'all' ? true : t.type === filter))
       .filter((t) => {
         if (selectedMonth === 'ALL') return true;
-        const freq = getTransactionFrequency(t);
-        const txMonth = getMonthKey(t.date);
-        return freq === 'once' ? txMonth === selectedMonth : txMonth <= selectedMonth;
+        return occursInMonth(t, selectedYear, selectedMonthIdx);
       })
       .filter((t) => {
         if (!q) return true;
         return (
-          t.title.toLowerCase().includes(q) ||
-          t.category.toLowerCase().includes(q) ||
-          (t.bankName && t.bankName.toLowerCase().includes(q)) ||
-          (t.note && t.note.toLowerCase().includes(q))
+          t.title.toLocaleLowerCase('tr-TR').includes(q) ||
+          t.category.toLocaleLowerCase('tr-TR').includes(q) ||
+          (t.bankName && t.bankName.toLocaleLowerCase('tr-TR').includes(q)) ||
+          (t.note && t.note.toLocaleLowerCase('tr-TR').includes(q))
         );
       })
       .sort((a, b) => b.date.localeCompare(a.date));
@@ -1001,8 +1020,26 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
         title={editingId ? 'İşlemi Düzenle' : 'Yeni Gelir / Gider'}
         subtitle="Tek seferlik veya dönemlik işlemlerinizi kategorize edin"
         onClose={() => setSheetOpen(false)}
+        footer={
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSheetOpen(false)}
+              className="flex-1 rounded-2xl bg-slate-100 dark:bg-slate-800 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-300"
+            >
+              Vazgeç
+            </button>
+            <button
+              type="submit"
+              form="transaction-form"
+              className="flex-1 rounded-2xl bg-emerald-600 hover:bg-emerald-500 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-600/20"
+            >
+              {editingId ? 'Güncelle' : 'Kaydet'}
+            </button>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form id="transaction-form" onSubmit={handleSubmit} className="space-y-3.5">
           {!editingId && (
             <div>
               <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
@@ -1195,6 +1232,20 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
               </div>
             )}
 
+            {/* Optional Note */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Not (İsteğe bağlı)
+              </label>
+              <input
+                type="text"
+                placeholder="Örn: Banka ekstresi notu veya kısa açıklama..."
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
             {/* Periodic Frequency Selector */}
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
@@ -1217,22 +1268,6 @@ export const TransactionsTab: React.FC<TransactionsTabProps> = ({
                 ))}
               </div>
             </div>
-          </div>
-
-          <div className="flex gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => setSheetOpen(false)}
-              className="flex-1 rounded-2xl bg-slate-100 dark:bg-slate-800 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-300"
-            >
-              Vazgeç
-            </button>
-            <button
-              type="submit"
-              className="flex-1 rounded-2xl bg-emerald-600 hover:bg-emerald-500 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-600/20"
-            >
-              {editingId ? 'Güncelle' : 'Kaydet'}
-            </button>
           </div>
         </form>
       </BottomSheet>

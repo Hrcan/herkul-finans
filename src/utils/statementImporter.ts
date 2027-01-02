@@ -2,13 +2,16 @@ import * as XLSX from 'xlsx';
 import { InternalTransfer, Transaction } from '../types/finance';
 import { guessExpenseCategory } from './finance';
 
+export const MAX_STATEMENT_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+
 export interface StatementImportPreview {
   bankHint: string;
   fileName: string;
   newTransactions: Omit<Transaction, 'id'>[];
   newTransfers: Omit<InternalTransfer, 'id'>[];
   skippedDuplicates: number;
-  skippedNonIncome: number;
+  /** @deprecated Always 0; kept optional for backward compatibility */
+  skippedNonIncome?: number;
 }
 
 function normalizeUpperTR(value: string): string {
@@ -304,11 +307,90 @@ function extractRowsFromHTML(html: string): { date: string; title: string; amoun
   return bestRows;
 }
 
+function detectCsvDelimiter(sample: string): string {
+  const firstLines = sample
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((l) => l.trim().length > 0)
+    .slice(0, 10);
+  const candidates = [';', ',', '\t'];
+  let best = ';';
+  let bestScore = -1;
+  for (const delim of candidates) {
+    let total = 0;
+    for (const line of firstLines) {
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') inQuotes = !inQuotes;
+        else if (!inQuotes && ch === delim) total += 1;
+      }
+    }
+    if (total > bestScore) {
+      bestScore = total;
+      best = delim;
+    }
+  }
+  return best;
+}
+
+function parseCsvText(rawText: string): string[][] {
+  const text = rawText.replace(/^\uFEFF/, '');
+  const delim = detectCsvDelimiter(text);
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delim) {
+      row.push(field.trim());
+      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      row.push(field.trim());
+      field = '';
+      if (row.some((c) => c.length > 0)) {
+        rows.push(row);
+      }
+      row = [];
+    } else {
+      field += ch;
+    }
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field.trim());
+    if (row.some((c) => c.length > 0)) {
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
 export async function parseBankStatementFile(
   file: File,
   existingTransactions: Transaction[],
   existingTransfers: InternalTransfer[] = []
 ): Promise<StatementImportPreview> {
+  if (file.size > MAX_STATEMENT_FILE_BYTES) {
+    throw new Error('Dosya boyutu 10 MB sınırını aşıyor. Lütfen daha küçük bir ekstre dosyası seçin.');
+  }
+
   const nameLower = file.name.toLowerCase();
   let rawRows: { date: string; title: string; amount: number }[] = [];
   let textSample = '';
@@ -320,9 +402,7 @@ export async function parseBankStatementFile(
   } else if (nameLower.endsWith('.csv') || nameLower.endsWith('.txt')) {
     const text = await file.text();
     textSample = text;
-    const wb = XLSX.read(text, { type: 'string', raw: true });
-    const firstSheet = wb.Sheets[wb.SheetNames[0]];
-    const matrix = XLSX.utils.sheet_to_json<unknown[]>(firstSheet, { header: 1, defval: '' });
+    const matrix = parseCsvText(text);
     rawRows = extractRowsFromMatrix(matrix);
   } else {
     const buffer = await file.arrayBuffer();
@@ -353,7 +433,6 @@ export async function parseBankStatementFile(
   const newTransactions: Omit<Transaction, 'id'>[] = [];
   const newTransfers: Omit<InternalTransfer, 'id'>[] = [];
   let skippedDuplicates = 0;
-  let skippedNonIncome = 0;
 
   for (const row of rawRows) {
     const key = makeDedupKey(row.date, row.amount, row.title);
@@ -437,6 +516,5 @@ export async function parseBankStatementFile(
     newTransactions,
     newTransfers,
     skippedDuplicates,
-    skippedNonIncome,
   };
 }

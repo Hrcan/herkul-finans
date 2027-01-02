@@ -363,7 +363,7 @@ export const PlatformsDetailView: React.FC<{
     return { groups, grandTotal };
   }, [allRows, selectedMonth, searchQuery]);
 
-  const monthDivisor = selectedMonth === 'ALL' ? 12 : 1;
+  const monthDivisor = selectedMonth === 'ALL' ? Math.max(1, availableMonths.length) : 1;
 
   return (
     <div className="space-y-4">

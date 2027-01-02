@@ -8,27 +8,30 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
+  Plus,
   Repeat,
   Sparkles,
   Trash2,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { FinanceState } from '../types/finance';
+import { FinanceState, PaymentStatus } from '../types/finance';
 import {
   cycleLabel,
   daysUntilBillingDay,
   formatCurrency,
   frequencyLabel,
-  generateForecast,
   getCategoryEmoji,
   getExcludedGroupIds,
+  getMonthPaymentSchedule,
   getMonthlySummary,
   getTransactionFrequency,
   hasRecordedBankStatement,
+  occursInMonth,
   subscriptionMonthlyTRY,
 } from '../utils/finance';
 import { hasSampleRecords } from '../utils/storage';
+import { MonthlyPaymentChecklist } from './MonthlyPaymentChecklist';
 
 interface DashboardTabProps {
   state: FinanceState;
@@ -37,6 +40,9 @@ interface DashboardTabProps {
     monthOffset?: number
   ) => void;
   onClearSampleData: () => void;
+  onSetPaymentStatus: (statusKey: string, status: PaymentStatus | null) => void;
+  onQuickAddTransaction: () => void;
+  onOpenBankInCalendar: (bankName: string, monthKey: string) => void;
 }
 
 const MONTH_FULL_TR = [
@@ -58,6 +64,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   state,
   onNavigate,
   onClearSampleData,
+  onSetPaymentStatus,
+  onQuickAddTransaction,
+  onOpenBankInCalendar,
 }) => {
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -81,34 +90,33 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     () => hasRecordedBankStatement(state, selectedMonthKey),
     [state, selectedMonthKey]
   );
-  const forecast13 = useMemo(() => generateForecast(state, 13), [state]);
-  const forecastForMonth = useMemo(
+  const plannedSchedule = useMemo(
     () =>
       !hasActualStatement && monthOffset >= 0
-        ? forecast13.months.find((m) => m.monthKey === selectedMonthKey)
+        ? getMonthPaymentSchedule(state, selectedMonthKey)
         : undefined,
-    [forecast13.months, hasActualStatement, monthOffset, selectedMonthKey]
+    [state, hasActualStatement, monthOffset, selectedMonthKey]
   );
 
   const hasSampleData = hasSampleRecords(state);
 
-  const isPlanned = Boolean(forecastForMonth);
-  const viewIncome = forecastForMonth ? forecastForMonth.income : summary.income;
+  const isPlanned = Boolean(plannedSchedule);
+  const viewIncome = plannedSchedule ? plannedSchedule.income : summary.income;
   const viewSalaryIncome = summary.salaryIncome;
   const viewBorrowingIncome = summary.borrowingIncome;
   const viewOtherIncome = summary.otherIncome;
-  const viewOutflow = forecastForMonth ? forecastForMonth.totalOutflow : summary.totalOutflow;
-  const viewNet = forecastForMonth ? forecastForMonth.net : summary.netBalance;
+  const viewOutflow = plannedSchedule ? plannedSchedule.totalOutflow : summary.totalOutflow;
+  const viewNet = plannedSchedule ? plannedSchedule.net : summary.netBalance;
   const isPositive = viewNet >= 0;
 
-  const viewLoanCcKmh = forecastForMonth
-    ? forecastForMonth.installments
+  const viewLoanCcKmh = plannedSchedule
+    ? plannedSchedule.installments
     : summary.hasActualRecordedStatement
       ? summary.actualMonthLoanAndCC
       : summary.installmentsMonthly;
 
-  const viewBillsAndSubs = forecastForMonth
-    ? forecastForMonth.subscriptions + forecastForMonth.fixedExpenses
+  const viewBillsAndSubs = plannedSchedule
+    ? plannedSchedule.subscriptions + plannedSchedule.fixedExpenses
     : summary.hasActualRecordedStatement
       ? summary.actualMonthBillsAndSubs
       : summary.subscriptionsMonthly + summary.recurringExpenses;
@@ -117,13 +125,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   // Segments strictly for the selected month
   const segments = useMemo(() => {
-    if (forecastForMonth) {
+    if (plannedSchedule) {
       return [
-        { label: 'Bireysel Kredi', value: forecastForMonth.loanPayments, color: '#F59E0B' },
-        { label: 'KK Yapılandırma', value: forecastForMonth.ccPayments, color: '#FB7185' },
-        { label: 'KMH Faizi', value: forecastForMonth.kmhInterest, color: '#A855F7' },
-        { label: 'Abonelik', value: forecastForMonth.subscriptions, color: '#10B981' },
-        { label: 'Sabit Fatura', value: forecastForMonth.fixedExpenses, color: '#38BDF8' },
+        { label: 'Bireysel Kredi', value: plannedSchedule.loanPayments, color: '#F59E0B' },
+        { label: 'KK Yapılandırma', value: plannedSchedule.ccPayments, color: '#FB7185' },
+        { label: 'KMH Faizi', value: plannedSchedule.kmhInterest, color: '#A855F7' },
+        { label: 'Abonelik', value: plannedSchedule.subscriptions, color: '#10B981' },
+        { label: 'Sabit Fatura', value: plannedSchedule.fixedExpenses, color: '#38BDF8' },
+        { label: 'Önceki Aydan Devir', value: plannedSchedule.carryoverTotal, color: '#F43F5E' },
       ].filter((s) => s.value > 0);
     }
     if (summary.hasActualRecordedStatement) {
@@ -141,7 +150,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       { label: 'Tek Seferlik', value: summary.oneTimeExpenses, color: '#A855F7' },
       { label: 'Abonelik', value: summary.subscriptionsMonthly, color: '#10B981' },
     ].filter((s) => s.value > 0);
-  }, [forecastForMonth, summary]);
+  }, [plannedSchedule, summary]);
 
   const barDenom = Math.max(1, viewIncome, viewOutflow);
   const outflowTotal = Math.max(1, viewOutflow);
@@ -152,8 +161,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   // Bank-based monthly outflow breakdown for the selected month
   const bankBreakdown = useMemo(() => {
     const map = new Map<string, number>();
-    if (forecastForMonth) {
-      for (const item of forecastForMonth.items) {
+    if (plannedSchedule) {
+      for (const item of plannedSchedule.items) {
+        if (item.status === 'unpaid') continue;
         const key = item.bankName || 'Diğer / Belirtilmemiş';
         map.set(key, (map.get(key) ?? 0) + item.amount);
       }
@@ -171,7 +181,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     return Array.from(map.entries())
       .map(([bank, amount]) => ({ bank, amount }))
       .sort((a, b) => b.amount - a.amount);
-  }, [forecastForMonth, state, selectedMonthKey]);
+  }, [plannedSchedule, state, selectedMonthKey]);
 
   // Selected month transactions (or planned items for future months)
   const monthTransactions = useMemo(() => {
@@ -186,15 +196,23 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       .sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount);
   }, [state, selectedMonthKey]);
 
-  // Optional monthly category budgets progress for selected month
+  // Optional monthly category budgets progress for selected month (includes recurring bills)
   const budgetStatuses = useMemo(() => {
     const budgets = state.settings.categoryBudgets;
     if (!budgets) return [];
     const entries = Object.entries(budgets).filter(([, limit]) => limit > 0);
     if (entries.length === 0) return [];
+    const excluded = getExcludedGroupIds(state);
     const spentMap = new Map<string, number>();
-    for (const tx of monthTransactions) {
+    for (const tx of state.transactions) {
       if (tx.type !== 'expense') continue;
+      if (tx.groupId && excluded.has(tx.groupId)) continue;
+      const freq = getTransactionFrequency(tx);
+      const applies =
+        freq === 'once'
+          ? tx.date.slice(0, 7) === selectedMonthKey
+          : occursInMonth(tx, viewYear, viewMonth);
+      if (!applies) continue;
       spentMap.set(tx.category, (spentMap.get(tx.category) ?? 0) + tx.amount);
     }
     return entries
@@ -204,13 +222,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         return { category, limit, spent, pct };
       })
       .sort((a, b) => b.pct - a.pct);
-  }, [state.settings.categoryBudgets, monthTransactions]);
+  }, [state, selectedMonthKey, viewYear, viewMonth]);
 
-  const calendarItemCount = forecastForMonth
-    ? forecastForMonth.items.length
+  const calendarItemCount = plannedSchedule
+    ? plannedSchedule.items.length
     : monthTransactions.filter((t) => t.type === 'expense').length;
 
   // Active subscriptions occurring in the selected month (monthly figures only)
+  const activeSubCount = useMemo(
+    () => state.subscriptions.filter((s) => s.active).length,
+    [state.subscriptions]
+  );
+
   const monthSubs = useMemo(() => {
     return [...state.subscriptions]
       .filter((s) => s.active)
@@ -436,13 +459,34 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <p className="text-base font-bold tabular-nums text-white">
                 {formatCurrency(viewOutflow)}
               </p>
-              <p className="mt-0.5 text-[10px] text-slate-300/75">
-                {calendarItemCount} ödeme kalemi
+              <p className="mt-0.5 text-[10px] text-slate-300/75 tabular-nums">
+                {plannedSchedule ? (
+                  <>
+                    Ödenen {formatCurrency(plannedSchedule.paidTotal)} • Kalan{' '}
+                    {formatCurrency(plannedSchedule.remainingToPay)}
+                    {plannedSchedule.unpaidCarryoutTotal > 0
+                      ? ` • Devreden ${formatCurrency(plannedSchedule.unpaidCarryoutTotal)}`
+                      : ''}
+                  </>
+                ) : (
+                  `${calendarItemCount} ödeme kalemi`
+                )}
               </p>
             </div>
           </div>
         </div>
       </section>
+
+      {/* Interactive Monthly Fixed Payments Checklist ("Ödendi / Ödenmedi" + Carryover) */}
+      {plannedSchedule && (
+        <MonthlyPaymentChecklist
+          state={state}
+          monthKey={selectedMonthKey}
+          monthLabel={monthLabelFull}
+          schedule={plannedSchedule}
+          onSetPaymentStatus={onSetPaymentStatus}
+        />
+      )}
 
       {/* CPA 3-Bucket Quality Bar (Actual recorded months): Tüketim vs Borç vs Yatırım/Transfer */}
       {!isPlanned && summary.hasActualRecordedStatement && (
@@ -486,7 +530,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       )}
 
       {/* Optional Monthly Category Budget Progress Card */}
-      {budgetStatuses.length > 0 && !isPlanned && (
+      {budgetStatuses.length > 0 && (
         <section className="glass-card rounded-3xl p-4 space-y-2.5">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
@@ -562,8 +606,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             {formatCurrency(viewLoanCcKmh)}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            {forecastForMonth
-              ? `Kredi ${formatCurrency(forecastForMonth.loanPayments)} • KK ${formatCurrency(forecastForMonth.ccPayments)}${forecastForMonth.kmhInterest > 0 ? ` • KMH ${formatCurrency(forecastForMonth.kmhInterest)}` : ''}`
+            {plannedSchedule
+              ? `Kredi ${formatCurrency(plannedSchedule.loanPayments)} • KK ${formatCurrency(plannedSchedule.ccPayments)}${plannedSchedule.kmhInterest > 0 ? ` • KMH ${formatCurrency(plannedSchedule.kmhInterest)}` : ''}`
               : `${monthLabelFull} banka & kart ödemeleri`}
           </p>
         </button>
@@ -583,9 +627,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             {formatCurrency(viewBillsAndSubs)}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            {forecastForMonth
-              ? `Abonelik ${formatCurrency(forecastForMonth.subscriptions)} • Fatura ${formatCurrency(forecastForMonth.fixedExpenses)}`
-              : `${monthSubs.length} aktif abonelik & fatura`}
+            {plannedSchedule
+              ? `Abonelik ${formatCurrency(plannedSchedule.subscriptions)} • Fatura ${formatCurrency(plannedSchedule.fixedExpenses)}`
+              : `${activeSubCount} aktif abonelik & fatura`}
           </p>
         </button>
 
@@ -709,17 +753,23 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               Bu ay için banka çıkışı kaydı yok.
             </p>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-1.5">
               {bankBreakdown.slice(0, 5).map((row) => {
                 const pct = Math.max(4, Math.round((row.amount / outflowTotal) * 100));
                 return (
-                  <div key={row.bank} className="space-y-1">
+                  <button
+                    key={row.bank}
+                    type="button"
+                    onClick={() => onOpenBankInCalendar(row.bank, selectedMonthKey)}
+                    className="w-full text-left space-y-1 rounded-xl px-2 py-1.5 -mx-2 hover:bg-slate-100/90 dark:hover:bg-white/[0.05] active:scale-[0.99] transition-all group"
+                  >
                     <div className="flex items-center justify-between text-xs gap-2">
-                      <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200 truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
                         🏦 {row.bank}
                       </span>
-                      <span className="font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                      <span className="inline-flex items-center gap-1 font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
                         {formatCurrency(row.amount)}
+                        <ChevronRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-emerald-500 transition-colors" />
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/[0.06] overflow-hidden">
@@ -728,7 +778,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         style={{ width: `${Math.min(100, pct)}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -821,14 +871,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             </button>
           </div>
 
-          {forecastForMonth ? (
-            forecastForMonth.items.length === 0 ? (
+          {plannedSchedule ? (
+            plannedSchedule.items.length === 0 ? (
               <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">
                 Bu ay için planlanan ödeme yok.
               </p>
             ) : (
               <div className="space-y-2.5">
-                {forecastForMonth.items.slice(0, 6).map((item) => (
+                {plannedSchedule.items.slice(0, 6).map((item) => (
                   <div
                     key={item.id}
                     className="flex items-center justify-between gap-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.04] px-3.5 py-3"
@@ -838,7 +888,13 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         {item.day}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        <p
+                          className={`text-sm font-semibold truncate ${
+                            item.status === 'paid'
+                              ? 'line-through text-slate-400 dark:text-slate-500'
+                              : 'text-slate-900 dark:text-white'
+                          }`}
+                        >
                           {item.title}
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
@@ -847,7 +903,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         </p>
                       </div>
                     </div>
-                    <p className="text-sm font-bold tabular-nums text-rose-600 dark:text-rose-400 shrink-0">
+                    <p
+                      className={`text-sm font-bold tabular-nums shrink-0 ${
+                        item.status === 'paid'
+                          ? 'text-emerald-600 dark:text-emerald-400 line-through opacity-75'
+                          : item.status === 'unpaid'
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
                       -{formatCurrency(item.amount)}
                     </p>
                   </div>
@@ -898,6 +962,17 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           )}
         </section>
       </div>
+
+      {/* UX #1: Right-Thumb 1-Tap Quick-Add FAB */}
+      <button
+        type="button"
+        onClick={onQuickAddTransaction}
+        aria-label="Hızlı işlem ekle"
+        title="Hızlı İşlem Ekle"
+        className="fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-6 md:right-6 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 shadow-xl shadow-emerald-500/35 border border-emerald-300/40 transition-all"
+      >
+        <Plus className="h-6 w-6 stroke-[2.5]" />
+      </button>
     </div>
   );
 };

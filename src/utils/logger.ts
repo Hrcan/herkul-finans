@@ -9,12 +9,15 @@ export interface LogEntry {
   details?: string;
 }
 
+export const APP_VERSION = '3.0.0';
 const LOG_STORAGE_KEY = 'herkul_finans_logs_v1';
-const MAX_LOGS = 300;
+const MAX_LOGS = 100;
+const MAX_DETAILS_CHARS = 1000;
 
 let listeners: Array<() => void> = [];
 let globalInitialized = false;
 let cachedLogs: LogEntry[] | null = null;
+let isSavingLogs = false;
 
 export function loadLogs(): LogEntry[] {
   if (cachedLogs !== null) return cachedLogs;
@@ -34,14 +37,37 @@ export function loadLogs(): LogEntry[] {
 }
 
 function saveLogs(entries: LogEntry[]): void {
-  const sliced = entries.slice(0, MAX_LOGS);
-  cachedLogs = sliced;
+  if (isSavingLogs) return;
+  isSavingLogs = true;
   try {
-    localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(sliced));
-  } catch {
-    // Ignore quota errors inside logger
+    const sliced = entries.slice(0, MAX_LOGS);
+    cachedLogs = sliced;
+    try {
+      localStorage.setItem(LOG_STORAGE_KEY, JSON.stringify(sliced));
+    } catch {
+      // Ignore quota errors inside logger without recursing
+    }
+    listeners.forEach((fn) => fn());
+  } finally {
+    isSavingLogs = false;
   }
-  listeners.forEach((fn) => fn());
+}
+
+function formatSafeArg(arg: unknown): string {
+  if (arg instanceof Error) {
+    const stack = arg.stack ? `\n${arg.stack}` : '';
+    return `${arg.name || 'Error'}: ${arg.message}${stack}`;
+  }
+  if (
+    typeof arg === 'string' ||
+    typeof arg === 'number' ||
+    typeof arg === 'boolean' ||
+    arg === null ||
+    arg === undefined
+  ) {
+    return String(arg);
+  }
+  return '[Object]';
 }
 
 export function addLog(
@@ -55,8 +81,8 @@ export function addLog(
     timestamp: new Date().toISOString(),
     level,
     source,
-    message: String(message),
-    details: details ? String(details).slice(0, 2000) : undefined,
+    message: String(message).slice(0, 300),
+    details: details ? String(details).slice(0, MAX_DETAILS_CHARS) : undefined,
   };
   const current = loadLogs();
   saveLogs([entry, ...current]);
@@ -77,7 +103,7 @@ export function subscribeLogs(fn: () => void): () => void {
 export function formatLogsAsText(entries: LogEntry[], deviceName = 'Cihazım'): string {
   const header = [
     '========================================',
-    'Herkül Finans v2.9.3 — Uygulama Logları',
+    `Herkül Finans v${APP_VERSION} — Uygulama Logları`,
     `Cihaz: ${deviceName}`,
     `Oluşturulma: ${new Date().toLocaleString('tr-TR')}`,
     `Toplam Kayıt: ${entries.length}`,
@@ -95,7 +121,7 @@ export function formatLogsAsText(entries: LogEntry[], deviceName = 'Cihazım'): 
   return header + lines.join('\n');
 }
 
-export function initGlobalErrorLogging(version = '2.9.3'): void {
+export function initGlobalErrorLogging(version = APP_VERSION): void {
   if (globalInitialized || typeof window === 'undefined') return;
   globalInitialized = true;
 
@@ -120,21 +146,25 @@ export function initGlobalErrorLogging(version = '2.9.3'): void {
     const reason = event.reason;
     const msg =
       reason instanceof Error
-        ? reason.message
+        ? `${reason.name || 'Error'}: ${reason.message}`
         : typeof reason === 'string'
         ? reason
         : 'Yakalanmamış Promise hatası';
-    const stack = reason instanceof Error ? reason.stack : JSON.stringify(reason);
+    const stack =
+      reason instanceof Error
+        ? reason.stack
+        : typeof reason === 'string'
+        ? reason
+        : undefined;
     addLog('error', 'Promise', msg, stack);
   });
 
   const origError = console.error.bind(console);
   console.error = (...args: unknown[]) => {
     origError(...args);
+    if (isSavingLogs) return;
     try {
-      const text = args
-        .map((a) => (a instanceof Error ? `${a.message}\n${a.stack}` : typeof a === 'object' ? JSON.stringify(a) : String(a)))
-        .join(' ');
+      const text = args.map(formatSafeArg).join(' ');
       addLog('error', 'Console', text.slice(0, 240), text.length > 240 ? text : undefined);
     } catch {
       // ignore

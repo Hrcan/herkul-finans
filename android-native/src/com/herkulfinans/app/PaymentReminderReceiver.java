@@ -62,10 +62,16 @@ public class PaymentReminderReceiver extends BroadcastReceiver {
                 ? new Notification.Builder(context, CHANNEL_ID)
                 : new Notification.Builder(context);
 
+        String safeTitle = (title != null && !title.trim().isEmpty())
+                ? title
+                : "Herkül Finans — Ödeme Hatırlatıcısı";
+        String safeBody = body != null ? body : "";
+
         builder.setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(new Notification.BigTextStyle().bigText(body))
+                .setContentTitle(safeTitle)
+                .setContentText(safeBody)
+                .setStyle(new Notification.BigTextStyle().bigText(safeBody))
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent);
 

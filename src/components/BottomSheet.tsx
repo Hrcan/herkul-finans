@@ -6,6 +6,7 @@ interface BottomSheetProps {
   title: string;
   subtitle?: string;
   onClose: () => void;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -14,6 +15,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   title,
   subtitle,
   onClose,
+  footer,
   children,
 }) => {
   useEffect(() => {
@@ -65,7 +67,19 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           </button>
         </div>
 
-        <div className="herkul-sheet-body flex-1 overflow-y-auto px-5 py-4 safe-bottom">{children}</div>
+        <div
+          className={`herkul-sheet-body flex-1 overflow-y-auto px-5 py-4 ${
+            footer ? '' : 'safe-bottom'
+          }`}
+        >
+          {children}
+        </div>
+
+        {footer && (
+          <div className="herkul-sheet-footer shrink-0 border-t border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-[#0F172A]/95 px-5 py-3 safe-bottom">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

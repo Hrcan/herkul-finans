@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
   CalendarRange,
+  Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   PieChart,
   Repeat,
   SlidersHorizontal,
@@ -10,7 +12,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { FinanceState } from '../types/finance';
+import { FinanceState, PaymentStatus } from '../types/finance';
 import {
   formatCurrency,
   generateForecast,
@@ -23,6 +25,7 @@ interface ForecastTabProps {
   state: FinanceState;
   mode?: 'future' | 'past';
   onModeChange?: (mode: 'future' | 'past') => void;
+  onSetPaymentStatus?: (statusKey: string, status: PaymentStatus | null) => void;
 }
 
 function shortTRY(val: number): string {
@@ -37,6 +40,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
   state,
   mode: controlledMode,
   onModeChange,
+  onSetPaymentStatus,
 }) => {
   const [internalMode, setInternalMode] = useState<'future' | 'past'>('future');
   const mode = controlledMode ?? internalMode;
@@ -340,7 +344,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
                   fontSize="10"
                   className="fill-slate-400 tabular-nums"
                 >
-                  {shortTRY(v)}
+                  {state.settings.privacyMode ? '••••' : shortTRY(v)}
                 </text>
               </g>
             ))}
@@ -390,7 +394,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
                     cy={cy}
                     r={isSelected ? 6.5 : m.finishingInstallments.length > 0 ? 5.5 : 3.8}
                     fill={m.cumulative >= 0 ? '#10B981' : '#F43F5E'}
-                    stroke="#070B14"
+                    className="stroke-white dark:stroke-[#070B14]"
                     strokeWidth="2"
                   />
                   {showLabel && (
@@ -689,6 +693,11 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
                         Gelir: {formatCurrency(m.income)}
                       </span>
                     )}
+                    {m.carryoverTotal > 0 && (
+                      <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-300">
+                        Önceki Aydan Devreden: {formatCurrency(m.carryoverTotal)}
+                      </span>
+                    )}
                     {m.loanPayments > 0 && (
                       <span>Kredi: {formatCurrency(m.loanPayments)}</span>
                     )}
@@ -705,6 +714,21 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
                     <span>
                       Abn+Fat: {formatCurrency(m.subscriptions + m.fixedExpenses)}
                     </span>
+                    {m.paidTotal > 0 && (
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                        Ödenen: {formatCurrency(m.paidTotal)}
+                      </span>
+                    )}
+                    {(m.paidTotal > 0 || m.unpaidCarryoutTotal > 0 || m.carryoverTotal > 0) && (
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                        Kalan: {formatCurrency(m.remainingToPay)}
+                      </span>
+                    )}
+                    {m.unpaidCarryoutTotal > 0 && (
+                      <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold text-orange-700 dark:text-orange-300">
+                        Devreden: {formatCurrency(m.unpaidCarryoutTotal)}
+                      </span>
+                    )}
                     {m.finishingInstallments.length > 0 && (
                       <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                         🎉 {m.finishingInstallments.length} borç bitiyor
@@ -714,55 +738,171 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({
                 </button>
 
                 {isExpanded && (
-                  <div className="border-t border-slate-200/70 dark:border-white/[0.06] bg-white/60 dark:bg-black/20 px-3.5 py-3 space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300 pb-1">
+                  <div className="border-t border-slate-200/70 dark:border-white/[0.06] bg-white/60 dark:bg-black/20 px-3.5 py-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 pb-0.5">
                       <span>{m.label} Ödenecek Kalemler (Gün Sırasıyla)</span>
                       <span className="tabular-nums text-amber-600 dark:text-amber-400">
                         Toplam: {formatCurrency(m.totalOutflow)}
                       </span>
                     </div>
-                    {m.items.map((it) => (
-                      <div
-                        key={it.id}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-slate-100/80 dark:bg-white/[0.04] px-2.5 py-2 text-xs"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-6 shrink-0 text-center rounded-md bg-slate-200/90 dark:bg-white/[0.08] py-0.5 text-[10px] font-extrabold tabular-nums text-slate-700 dark:text-slate-200">
-                            {String(it.day).padStart(2, '0')}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                              {it.title}
-                            </p>
-                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                              {it.bankName && (
-                                <span className="rounded bg-sky-500/15 px-1.5 py-0.2 text-[10px] font-bold text-sky-700 dark:text-sky-300">
-                                  🏦 {it.bankName}
-                                </span>
-                              )}
-                              {it.badge && (
-                                <span
-                                  className={`rounded px-1.5 py-0.2 text-[10px] font-bold ${
-                                    it.kind === 'kmh'
-                                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
-                                      : it.kind === 'cc'
-                                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                      : it.kind === 'loan'
-                                      ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
-                                      : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+
+                    {/* Ödenen / Kalan / Devreden breakdown strip */}
+                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-100/90 dark:bg-white/[0.04] p-2.5 text-center tabular-nums">
+                      <div>
+                        <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                          Ödenen
+                        </p>
+                        <p className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                          {formatCurrency(m.paidTotal)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                          Kalan
+                        </p>
+                        <p className="text-xs font-extrabold text-amber-600 dark:text-amber-400">
+                          {formatCurrency(m.remainingToPay)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                          {m.carryoverTotal > 0 && m.unpaidCarryoutTotal === 0
+                            ? 'Önceki Aydan'
+                            : 'Sonraki Aya'}
+                        </p>
+                        <p className="text-xs font-extrabold text-rose-600 dark:text-rose-400">
+                          {formatCurrency(
+                            m.carryoverTotal > 0 && m.unpaidCarryoutTotal === 0
+                              ? m.carryoverTotal
+                              : m.unpaidCarryoutTotal
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    {m.items.map((it) => {
+                      const isPaid = it.status === 'paid';
+                      const isUnpaid = it.status === 'unpaid';
+                      const canToggle = Boolean(onSetPaymentStatus && !it.isSimulated);
+                      return (
+                        <div
+                          key={it.id}
+                          className={`rounded-xl px-2.5 py-2 text-xs border transition-colors ${
+                            isPaid
+                              ? 'bg-emerald-500/8 dark:bg-emerald-500/[0.06] border-emerald-500/20'
+                              : isUnpaid
+                              ? 'bg-rose-500/8 dark:bg-rose-500/[0.07] border-rose-500/25'
+                              : it.isCarryover || it.kind === 'carryover'
+                              ? 'bg-rose-500/6 dark:bg-rose-500/[0.05] border-rose-500/20'
+                              : 'bg-slate-100/80 dark:bg-white/[0.04] border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-6 shrink-0 text-center rounded-md bg-slate-200/90 dark:bg-white/[0.08] py-0.5 text-[10px] font-extrabold tabular-nums text-slate-700 dark:text-slate-200">
+                                {String(it.day).padStart(2, '0')}
+                              </span>
+                              <div className="min-w-0">
+                                <p
+                                  className={`font-semibold truncate ${
+                                    isPaid
+                                      ? 'line-through text-slate-500 dark:text-slate-400'
+                                      : 'text-slate-800 dark:text-slate-100'
                                   }`}
                                 >
-                                  {it.badge}
-                                </span>
-                              )}
+                                  {it.title}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  {it.bankName && (
+                                    <span className="rounded bg-sky-500/15 px-1.5 py-0.2 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                                      🏦 {it.bankName}
+                                    </span>
+                                  )}
+                                  {it.badge && (
+                                    <span
+                                      className={`rounded px-1.5 py-0.2 text-[10px] font-bold ${
+                                        it.kind === 'carryover' || it.isCarryover
+                                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                          : it.kind === 'kmh'
+                                          ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                                          : it.kind === 'cc'
+                                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                          : it.kind === 'loan'
+                                          ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                                          : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                      }`}
+                                    >
+                                      {it.badge}
+                                    </span>
+                                  )}
+                                  {!it.isSimulated && (
+                                    <span
+                                      className={`rounded px-1.5 py-0.2 text-[10px] font-bold ${
+                                        isPaid
+                                          ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                          : isUnpaid
+                                          ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                                          : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-slate-300'
+                                      }`}
+                                    >
+                                      {isPaid
+                                        ? 'Ödendi'
+                                        : isUnpaid
+                                        ? 'Ödenmedi → Sonraki Ay'
+                                        : 'Bekliyor'}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
                             </div>
+                            <span
+                              className={`font-extrabold tabular-nums shrink-0 ${
+                                isPaid
+                                  ? 'line-through text-emerald-600/80 dark:text-emerald-400/80'
+                                  : isUnpaid
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-slate-900 dark:text-white'
+                              }`}
+                            >
+                              {formatCurrency(it.amount)}
+                            </span>
                           </div>
+
+                          {canToggle && (
+                            <div className="mt-2 pl-8 flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSetPaymentStatus!(it.statusKey, isPaid ? null : 'paid')
+                                }
+                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                  isPaid
+                                    ? 'bg-emerald-600 text-white shadow-sm'
+                                    : 'bg-white dark:bg-white/[0.06] text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/15'
+                                }`}
+                              >
+                                <Check className="h-3 w-3" />
+                                Ödendi
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSetPaymentStatus!(it.statusKey, isUnpaid ? null : 'unpaid')
+                                }
+                                className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                  isUnpaid
+                                    ? 'bg-rose-600 text-white shadow-sm'
+                                    : 'bg-white dark:bg-white/[0.06] text-rose-700 dark:text-rose-300 border border-rose-500/30 hover:bg-rose-500/15'
+                                }`}
+                              >
+                                <Clock className="h-3 w-3" />
+                                Ödenmedi
+                              </button>
+                            </div>
+                          )}
                         </div>
-                        <span className="font-extrabold tabular-nums text-slate-900 dark:text-white shrink-0">
-                          {formatCurrency(it.amount)}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

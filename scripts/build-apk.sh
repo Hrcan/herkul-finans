@@ -8,10 +8,18 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANDROID_SDK="${ANDROID_HOME:-/opt/android-sdk}"
 BUILD_TOOLS="${ANDROID_SDK}/build-tools/35.0.0"
 PLATFORM_JAR="${ANDROID_SDK}/platforms/android-35/android.jar"
-KEYSTORE="${HERKUL_KEYSTORE_PATH:-/home/antigravity/.herkul-keys/herkul-release.keystore}"
-STORE_PASS="${HERKUL_STORE_PASS:-herkul2026}"
+KEYSTORE_ENV_FILE="${HOME}/.herkul-keystore.env"
+if [ -z "${HERKUL_STORE_PASS:-}" ] || [ -z "${HERKUL_KEY_PASS:-}" ]; then
+  if [ -f "${KEYSTORE_ENV_FILE}" ]; then
+    # shellcheck disable=SC1090
+    source "${KEYSTORE_ENV_FILE}"
+  fi
+fi
+
+KEYSTORE="${HERKUL_KEYSTORE_PATH:-${HOME}/.herkul-keys/herkul-release.keystore}"
+STORE_PASS="${HERKUL_STORE_PASS:?Set HERKUL_STORE_PASS (or define in ~/.herkul-keystore.env)}"
 KEY_ALIAS="${HERKUL_KEY_ALIAS:-herkul}"
-KEY_PASS="${HERKUL_KEY_PASS:-herkul2026}"
+KEY_PASS="${HERKUL_KEY_PASS:?Set HERKUL_KEY_PASS (or define in ~/.herkul-keystore.env)}"
 
 BUILD_DIR="${ROOT_DIR}/android-build-tmp"
 OUT_DIR="${ROOT_DIR}/releases"

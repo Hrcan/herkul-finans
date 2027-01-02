@@ -277,7 +277,14 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({
                   <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                     <Calendar className="h-3.5 w-3.5" />
                     <span>
-                      Her ayın {sub.billingDay}. günü ({days === 0 ? 'Bugün' : `${days}g`})
+                      {sub.cycle === 'yearly'
+                        ? `Yılda bir, ${sub.billingDay}. günü`
+                        : sub.cycle === 'semiannual'
+                        ? `6 ayda bir, ${sub.billingDay}. günü`
+                        : sub.cycle === 'quarterly'
+                        ? `3 ayda bir, ${sub.billingDay}. günü`
+                        : `Her ayın ${sub.billingDay}. günü`}{' '}
+                      ({days === 0 ? 'Bugün' : `${days}g`})
                     </span>
                   </div>
                   <div className="text-right">
